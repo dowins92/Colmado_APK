@@ -33,5 +33,6 @@ plugins {
 
 include(":androidApp")
 include(":desktopApp")
+include(":licenciasApp")
 include(":shared")
 include(":webApp")

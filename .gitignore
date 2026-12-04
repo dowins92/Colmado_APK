@@ -17,3 +17,7 @@ captures
 !*.xcworkspace/contents.xcworkspacedata
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
+
+# Licencias: nunca versionar licencias emitidas ni claves privadas
+*.lic
+clave_privada*
