@@ -53,12 +53,14 @@ import com.example.colmado.ui.admin.LicenseAdminScreen
 import com.example.colmado.ui.admin.LocationsScreen
 import com.example.colmado.ui.admin.TaxesScreen
 import com.example.colmado.ui.admin.UsersAdminScreen
+import com.example.colmado.ui.admin.WarehouseConfigScreen
 import com.example.colmado.ui.components.AdminIcon
 import com.example.colmado.ui.components.AdminIconArt
 import com.example.colmado.data.BusinessSettings
 import com.example.colmado.data.CurrencyPurchaseService
 import com.example.colmado.data.CurrencyService
 import com.example.colmado.data.LocationService
+import com.example.colmado.data.WarehouseSettings
 import com.example.colmado.ui.almacen.AlmacenFeature
 import com.example.colmado.ui.almacen.AlmacenGroup
 import com.example.colmado.ui.almacen.AlmacenGroupScreen
@@ -324,6 +326,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
     val settings = remember { BusinessSettings(db, deviceCode) }
     val locations = remember { LocationService(db, deviceCode) }
     val purchases = remember { CurrencyPurchaseService(db, currencies, deviceCode) }
+    val warehouse = remember { WarehouseSettings(db, deviceCode) }
     val access = LocalLicenseAccess.current
     // El administrador empieza en la bienvenida (elige módulo); el vendedor, directamente en Ventas
     val root: Screen = if (session.isAdmin) Screen.Welcome else Screen.Venta
@@ -424,12 +427,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 AdminSection.Locations -> LocationsScreen(session, locations, onBack = ::pop)
                 AdminSection.License -> LicenseAdminScreen(onLoadLicense = onLoadLicense, onBack = ::pop)
                 AdminSection.Audit -> AuditScreen(db, onBack = ::pop)
-                AdminSection.WarehouseConfig -> PlaceholderScreen(
-                    title = AdminSection.WarehouseConfig.title,
-                    accent = ColmadoColors.Navy,
-                    message = "Pendiente de maquetar: tipos de movimiento, motivos de ajuste y permisos del almacén.",
-                    onBack = ::pop,
-                ) { AdminIconArt(AdminIcon.WarehouseConfig, it) }
+                AdminSection.WarehouseConfig -> WarehouseConfigScreen(session, warehouse, onBack = ::pop)
             }
         } else {
             AdminHomeScreen(

@@ -1,0 +1,27 @@
+-- Motivos de ajuste de inventario (merma, rotura, vencido…): obligatorios al ajustar,
+-- para que la auditoría explique cada diferencia.
+CREATE TABLE adjustment_reason (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('IN', 'OUT', 'BOTH')), -- entra, sale o ambas
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX adjustment_reason_updated ON adjustment_reason(updated_at);
+
+insertReason:
+INSERT INTO adjustment_reason(id, name, direction, active, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, 1, ?, ?, NULL, ?);
+
+selectReasons:
+SELECT * FROM adjustment_reason WHERE deleted_at IS NULL ORDER BY active DESC, name;
+
+updateReason:
+UPDATE adjustment_reason SET name = ?, direction = ?, updated_at = ? WHERE id = ?;
+
+setReasonActive:
+UPDATE adjustment_reason SET active = ?, updated_at = ? WHERE id = ?;

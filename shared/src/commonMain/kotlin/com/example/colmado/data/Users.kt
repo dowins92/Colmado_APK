@@ -164,14 +164,8 @@ class UserService(
 /** Datos mínimos de una instalación nueva: unidades de medida, almacén central y primera área de venta. */
 object DatabaseSeeder {
     fun ensureDefaults(db: ColmadoDatabase, deviceCode: String, now: Long = nowMillis()) = db.transaction {
-        if (db.catalogQueries.selectUnits().executeAsList().isEmpty()) {
-            listOf(
-                Triple("Unidad", "und.", 0L), Triple("Kilogramo", "kg", 1L), Triple("Libra", "lb", 1L),
-                Triple("Litro", "L", 1L), Triple("Paquete", "paq.", 0L), Triple("Caja", "caja", 0L),
-            ).forEach { (name, abbr, decimals) ->
-                db.catalogQueries.insertUnit(newId(), name, abbr, decimals, now, now, deviceCode)
-            }
-        }
+        // Nomencladores básicos: unidades, categorías y motivos de ajuste
+        WarehouseSettings.seedDefaults(db, deviceCode, now)
         if (db.locationsQueries.selectByKind("CENTRAL").executeAsList().isEmpty()) {
             db.locationsQueries.insert(newId(), "Almacén central", "CENTRAL", now, now, deviceCode)
         }

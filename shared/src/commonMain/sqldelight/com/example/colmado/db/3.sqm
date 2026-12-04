@@ -1,0 +1,16 @@
+-- Migración 3 → 4: motivos de ajuste; motivo estructurado en los documentos.
+
+CREATE TABLE adjustment_reason (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('IN', 'OUT', 'BOTH')), -- entra, sale o ambas
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX adjustment_reason_updated ON adjustment_reason(updated_at);
+
+ALTER TABLE document ADD COLUMN reason_id TEXT REFERENCES adjustment_reason(id);

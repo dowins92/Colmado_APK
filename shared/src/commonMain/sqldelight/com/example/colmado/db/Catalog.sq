@@ -77,3 +77,21 @@ UPDATE product SET price_cents = ?, cost_cents = ?, updated_at = ? WHERE id = ?;
 
 softDeleteProduct:
 UPDATE product SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+updateUnit:
+UPDATE unit SET name = ?, abbreviation = ?, allows_decimals = ?, updated_at = ? WHERE id = ?;
+
+softDeleteUnit:
+UPDATE unit SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+productsWithUnit:
+SELECT COUNT(*) FROM product WHERE unit_id = ? AND deleted_at IS NULL;
+
+renameCategory:
+UPDATE category SET name = ?, updated_at = ? WHERE id = ?;
+
+softDeleteCategory:
+UPDATE category SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+productsInCategory:
+SELECT COUNT(*) FROM product WHERE category_id = ? AND deleted_at IS NULL;

@@ -62,6 +62,8 @@ data class DocumentInput(
     val discountCents: Long = 0,
     val payments: List<PaymentInput> = emptyList(),
     val reason: String? = null,
+    /** Motivo del nomenclador (obligatorio en ajustes y conteos). */
+    val reasonId: String? = null,
     val notes: String? = null,
 )
 
@@ -101,7 +103,7 @@ class InventoryService(
                     related_document_id = input.relatedDocumentId, reason = input.reason, notes = input.notes,
                     subtotal_cents = subtotal, discount_cents = input.discountCents,
                     total_cents = subtotal - input.discountCents + surcharge,
-                    created_at = now, updated_at = now, origin_device = deviceCode, surcharge_cents = surcharge,
+                    created_at = now, updated_at = now, origin_device = deviceCode, surcharge_cents = surcharge, reason_id = input.reasonId,
                 )
                 input.lines.forEachIndexed { index, line ->
                     val lineId = newId()
@@ -155,6 +157,7 @@ class InventoryService(
         if (input.lines.isEmpty()) return "El documento no tiene líneas"
         if (input.lines.any { it.qtyMilli == 0L }) return "Hay líneas con cantidad cero"
         if (input.type.direction != DocumentType.Direction.SIGNED && input.lines.any { it.qtyMilli < 0 }) return "Las cantidades deben ser positivas"
+        if (input.type == DocumentType.ADJUSTMENT && input.reasonId == null) return "Elige el motivo del ajuste"
         return when (input.type.direction) {
             DocumentType.Direction.OUT -> if (input.fromLocationId == null) "Falta la ubicación de origen" else null
             DocumentType.Direction.IN, DocumentType.Direction.SIGNED -> if (input.toLocationId == null) "Falta la ubicación de destino" else null

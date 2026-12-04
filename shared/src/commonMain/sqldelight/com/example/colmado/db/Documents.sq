@@ -51,7 +51,9 @@ CREATE TABLE document (
     deleted_at INTEGER,
     origin_device TEXT NOT NULL,
     -- v2: recargo total cobrado al cliente (p. ej. por pagar con transferencia); ya incluido en total_cents
-    surcharge_cents INTEGER NOT NULL DEFAULT 0
+    surcharge_cents INTEGER NOT NULL DEFAULT 0,
+    -- v4: motivo de ajuste elegido del nomenclador (el texto libre sigue en reason)
+    reason_id TEXT REFERENCES adjustment_reason(id)
 );
 
 -- Numeración única por tipo y dispositivo (al sincronizar, varios dispositivos numeran en paralelo)
@@ -122,8 +124,8 @@ insertDocument:
 INSERT INTO document(id, type, number, status, location_from_id, location_to_id, party_id, user_id, cash_session_id,
                      related_document_id, reason, notes, subtotal_cents, discount_cents, total_cents,
                      confirmed_at, cancelled_at, cancelled_by, cancel_reason, created_at, updated_at, deleted_at, origin_device,
-                     surcharge_cents)
-VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?);
+                     surcharge_cents, reason_id)
+VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?);
 
 insertLine:
 INSERT INTO document_line(id, document_id, line_no, product_id, qty_milli, unit_price_cents, unit_cost_cents,
@@ -153,3 +155,7 @@ SELECT * FROM payment WHERE document_id = ?;
 
 documentsOfType:
 SELECT * FROM document WHERE type = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ?;
+
+-- Fija el último número usado (solo hacia arriba, para no repetir números)
+raiseSequence:
+UPDATE document_sequence SET last_number = :lastNumber WHERE type = :type AND last_number < :lastNumber;

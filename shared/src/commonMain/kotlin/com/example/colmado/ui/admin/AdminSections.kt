@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.example.colmado.data.BusinessSettings
 import com.example.colmado.data.CurrencyService
 import com.example.colmado.data.LocationService
+import com.example.colmado.data.Nomenclators
 import com.example.colmado.data.Percent
 import com.example.colmado.data.Rates
 import com.example.colmado.db.ColmadoDatabase
@@ -68,6 +69,7 @@ fun CurrenciesScreen(session: Session, currencies: CurrencyService, onBack: () -
                 if (!adding) TextLink("+ Añadir") { adding = true }
             }
             if (adding) AddCurrencyForm(
+                existing = all.map { it.code }.toSet(),
                 onCancel = { adding = false },
                 onAdd = { code, name, symbol ->
                     currencies.add(code, name, symbol, session.user.id).also {
@@ -98,7 +100,7 @@ private fun CurrencyEditor(currency: Currency, isBase: Boolean, onSave: (String,
 }
 
 @Composable
-private fun AddCurrencyForm(onCancel: () -> Unit, onAdd: (String, String, String) -> String?) {
+private fun AddCurrencyForm(existing: Set<String>, onCancel: () -> Unit, onAdd: (String, String, String) -> String?) {
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var symbol by remember { mutableStateOf("") }
@@ -107,6 +109,11 @@ private fun AddCurrencyForm(onCancel: () -> Unit, onAdd: (String, String, String
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ColmadoColors.Background).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Nomenclador de monedas: un toque rellena el formulario
+        val suggested = remember(existing) { Nomenclators.currencies.filter { it.code !in existing } }
+        Suggestions("Elige una o escribe otra", suggested.map { "${it.code} · ${it.name}" }) { i ->
+            suggested[i].let { code = it.code; name = it.name; symbol = it.symbol; error = null }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Field("Código", code, { code = it.uppercase().filter(Char::isLetter).take(3); error = null }, Modifier.width(110.dp))
             Field("Nombre", name, { name = it.take(30); error = null }, Modifier.weight(1f), capitalize = true)
@@ -298,6 +305,12 @@ private val actionLabels = mapOf(
     "CURRENCY_ENABLED" to "Permitió una moneda", "CURRENCY_DISABLED" to "Retiró una moneda",
     "EXCHANGE_RATE_SET" to "Fijó una tasa de cambio", "TRANSFER_SURCHARGE_SET" to "Cambió el recargo por transferencia",
     "LOCATION_ADDED" to "Añadió una ubicación", "LOCATION_RENAMED" to "Renombró una ubicación",
+    "CURRENCY_BOUGHT" to "Compró divisas",
+    "UNIT_ADDED" to "Añadió una unidad", "UNIT_UPDATED" to "Editó una unidad", "UNIT_REMOVED" to "Quitó una unidad",
+    "CATEGORY_ADDED" to "Añadió una categoría", "CATEGORY_RENAMED" to "Renombró una categoría", "CATEGORY_REMOVED" to "Quitó una categoría",
+    "REASON_ADDED" to "Añadió un motivo de ajuste", "REASON_UPDATED" to "Editó un motivo de ajuste",
+    "REASON_ENABLED" to "Activó un motivo de ajuste", "REASON_DISABLED" to "Desactivó un motivo de ajuste",
+    "SETTING_CHANGED" to "Cambió la configuración", "NUMBERING_CHANGED" to "Cambió la numeración",
 )
 
 /** Historial de acciones: quién hizo qué y cuándo (últimas 200). */
