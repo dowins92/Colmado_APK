@@ -1,0 +1,13 @@
+package com.example.colmado.ui.ventas
+
+import com.example.colmado.ui.components.VentasIcon
+
+/** Submódulos del Área de Venta. */
+enum class VentasFeature(val title: String, val description: String, val icon: VentasIcon) {
+    Mostrador("Mostrador", "Venta directa de productos", VentasIcon.Mostrador),
+    VentasRealizadas("Ventas realizadas", "Historial de ventas", VentasIcon.Receipts),
+    Devoluciones("Devoluciones", "Productos devueltos", VentasIcon.Returns),
+    Clientes("Clientes", "Registro e historial", VentasIcon.Clients),
+    CierresCaja("Cierres de caja", "Apertura, arqueo y cierre", VentasIcon.CashClose),
+    Reportes("Reportes", "Ventas por período", VentasIcon.Reports),
+}

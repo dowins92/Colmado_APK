@@ -14,7 +14,10 @@ import com.example.colmado.ui.almacen.AlmacenGroup
 import com.example.colmado.ui.almacen.AlmacenGroupScreen
 import com.example.colmado.ui.almacen.AlmacenHomeScreen
 import com.example.colmado.ui.components.AlmacenGroupIcon
-import com.example.colmado.ui.components.PosIllustration
+import com.example.colmado.ui.components.VentasIconArt
+import com.example.colmado.ui.ventas.VentasFeature
+import com.example.colmado.ui.ventas.VentasHomeScreen
+import com.example.colmado.ui.ventas.mostrador.MostradorScreen
 import com.example.colmado.ui.about.AboutScreen
 import com.example.colmado.ui.modules.PlaceholderScreen
 import com.example.colmado.ui.splash.SplashScreen
@@ -31,6 +34,7 @@ sealed interface Screen {
     data object Venta : Screen { override val route = "venta" }
     data object Almacen : Screen { override val route = "almacen" }
     data object About : Screen { override val route = "about" }
+    data class VentaFeature(val feature: VentasFeature) : Screen { override val route = "venta/${feature.name}" }
     data class Group(val group: AlmacenGroup) : Screen { override val route = "group/${group.name}" }
     data class Feature(val group: AlmacenGroup, val feature: AlmacenFeature) : Screen {
         override val route = "feature/${group.name}/${feature.name}"
@@ -40,7 +44,7 @@ sealed interface Screen {
         fun fromRoute(route: String): Screen {
             val parts = route.split("/")
             return when (parts[0]) {
-                "venta" -> Venta
+                "venta" -> if (parts.size > 1) VentaFeature(VentasFeature.valueOf(parts[1])) else Venta
                 "almacen" -> Almacen
                 "about" -> About
                 "group" -> Group(AlmacenGroup.valueOf(parts[1]))
@@ -76,6 +80,8 @@ private fun AppNavigation() {
     fun push(screen: Screen) { stack = stack + screen }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     fun resetTo(screen: Screen) { stack = listOf(screen) }
+    // Saltar entre Venta y Almacén sin apilar pantallas: siempre "Bienvenida → módulo"
+    fun switchModule(screen: Screen) { stack = listOf(Screen.Welcome, screen) }
 
     PlatformBackHandler(enabled = stack.size > 1) { pop() }
 
@@ -83,15 +89,25 @@ private fun AppNavigation() {
         Screen.Welcome -> WelcomeScreen(onModuleSelected = {
             push(if (it == Module.Venta) Screen.Venta else Screen.Almacen)
         })
-        Screen.Venta -> PlaceholderScreen(
-            title = Module.Venta.title,
-            accent = ColmadoColors.Blue,
-            message = "Pendiente de maquetar el módulo Área de Venta.",
-            onBack = ::pop,
-        ) { PosIllustration(it) }
+        Screen.Venta -> VentasHomeScreen(
+            userName = "Admin",
+            onOpenFeature = { push(Screen.VentaFeature(it)) },
+            onOpenAlmacen = { switchModule(Screen.Almacen) },
+            onAbout = { push(Screen.About) },
+            onLogout = { resetTo(Screen.Welcome) },
+        )
+        is Screen.VentaFeature -> when (screen.feature) {
+            VentasFeature.Mostrador -> MostradorScreen(onBack = ::pop)
+            else -> PlaceholderScreen(
+                title = screen.feature.title,
+                accent = ColmadoColors.Blue,
+                message = "Pendiente de maquetar: ${screen.feature.title}.",
+                onBack = ::pop,
+            ) { VentasIconArt(screen.feature.icon, it) }
+        }
         Screen.Almacen -> AlmacenHomeScreen(
             userName = "Admin",
-            onOpenVenta = { push(Screen.Venta) },
+            onOpenVenta = { switchModule(Screen.Venta) },
             onOpenGroup = { push(Screen.Group(it)) },
             onAbout = { push(Screen.About) },
             onLogout = { resetTo(Screen.Welcome) },
