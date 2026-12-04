@@ -1,0 +1,13 @@
+-- Configuración clave/valor del negocio en este dispositivo
+-- (p. ej. permitir vender sin existencias, días de aviso, impuestos).
+CREATE TABLE setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+get:
+SELECT value FROM setting WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO setting(key, value, updated_at) VALUES (?, ?, ?);

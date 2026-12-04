@@ -1,0 +1,39 @@
+-- Turnos de caja: apertura, arqueo y cierre por área de venta y vendedor.
+CREATE TABLE cash_session (
+    id TEXT NOT NULL PRIMARY KEY,
+    location_id TEXT NOT NULL REFERENCES location(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    opened_at INTEGER NOT NULL,
+    opening_cents INTEGER NOT NULL DEFAULT 0,   -- fondo inicial
+    closed_at INTEGER,
+    expected_cents INTEGER,                     -- calculado al cerrar
+    counted_cents INTEGER,                      -- contado por el vendedor
+    notes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+-- Una sola caja abierta por área de venta
+CREATE UNIQUE INDEX cash_session_open ON cash_session(location_id) WHERE closed_at IS NULL;
+CREATE INDEX cash_session_updated ON cash_session(updated_at);
+
+open:
+INSERT INTO cash_session(id, location_id, user_id, opened_at, opening_cents, closed_at, expected_cents, counted_cents,
+                         notes, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?);
+
+openAt:
+SELECT * FROM cash_session WHERE location_id = ? AND closed_at IS NULL;
+
+close:
+UPDATE cash_session SET closed_at = :now, expected_cents = :expected, counted_cents = :counted, notes = :notes, updated_at = :now
+WHERE id = :id AND closed_at IS NULL;
+
+-- Efectivo cobrado en ventas confirmadas de un turno (neto de cambio)
+cashSalesOf:
+SELECT COALESCE(SUM(payment.amount_cents), 0) AS total
+FROM payment
+JOIN document ON document.id = payment.document_id
+WHERE document.cash_session_id = ? AND document.status = 'CONFIRMED' AND document.type = 'SALE'
+  AND payment.method = 'CASH';

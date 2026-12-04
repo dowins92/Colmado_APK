@@ -1,0 +1,35 @@
+-- Ubicaciones donde hay existencias: el almacén central, otros almacenes y las áreas de venta.
+-- Un mismo dispositivo puede trabajar con varias áreas de venta (el vendedor elige al entrar).
+CREATE TABLE location (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('CENTRAL', 'WAREHOUSE', 'SALES_AREA')),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+-- Solo un almacén central vigente
+CREATE UNIQUE INDEX location_single_central ON location(kind) WHERE kind = 'CENTRAL' AND deleted_at IS NULL;
+CREATE INDEX location_updated ON location(updated_at);
+
+insert:
+INSERT INTO location(id, name, kind, active, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, 1, ?, ?, NULL, ?);
+
+selectActive:
+SELECT * FROM location WHERE deleted_at IS NULL AND active = 1 ORDER BY kind, name;
+
+selectByKind:
+SELECT * FROM location WHERE deleted_at IS NULL AND active = 1 AND kind = ? ORDER BY name;
+
+selectById:
+SELECT * FROM location WHERE id = ?;
+
+rename:
+UPDATE location SET name = ?, updated_at = ? WHERE id = ?;
+
+softDelete:
+UPDATE location SET deleted_at = :now, updated_at = :now WHERE id = :id;

@@ -1,0 +1,41 @@
+-- Historial inmutable de movimientos de inventario. Cada línea de un documento confirmado genera
+-- uno (o dos, en una transferencia: salida del origen y entrada en el destino).
+-- No se modifica ni se borra nunca: los errores se corrigen con otro documento (anulación o ajuste).
+CREATE TABLE inventory_movement (
+    id TEXT NOT NULL PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES document(id),
+    document_line_id TEXT NOT NULL REFERENCES document_line(id),
+    product_id TEXT NOT NULL REFERENCES product(id),
+    location_id TEXT NOT NULL REFERENCES location(id),
+    qty_delta_milli INTEGER NOT NULL CHECK (qty_delta_milli <> 0), -- positivo entra, negativo sale
+    balance_after_milli INTEGER NOT NULL,                          -- existencia resultante en esa ubicación
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX movement_product_location ON inventory_movement(product_id, location_id, created_at);
+CREATE INDEX movement_document ON inventory_movement(document_id);
+CREATE INDEX movement_created ON inventory_movement(created_at);
+
+CREATE TRIGGER inventory_movement_no_update BEFORE UPDATE ON inventory_movement
+BEGIN
+    SELECT RAISE(ABORT, 'Los movimientos de inventario no se pueden modificar');
+END;
+
+CREATE TRIGGER inventory_movement_no_delete BEFORE DELETE ON inventory_movement
+BEGIN
+    SELECT RAISE(ABORT, 'Los movimientos de inventario no se pueden borrar');
+END;
+
+insert:
+INSERT INTO inventory_movement(id, document_id, document_line_id, product_id, location_id, qty_delta_milli,
+                               balance_after_milli, user_id, created_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+ofDocument:
+SELECT * FROM inventory_movement WHERE document_id = ? ORDER BY created_at, id;
+
+-- Kardex: historial de un producto en una ubicación
+ofProduct:
+SELECT * FROM inventory_movement WHERE product_id = ? AND location_id = ? ORDER BY created_at DESC LIMIT ?;

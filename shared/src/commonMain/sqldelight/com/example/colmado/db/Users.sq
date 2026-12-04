@@ -1,0 +1,87 @@
+-- Usuarios. Siempre hay un único ADMIN (acceso a todo el sistema); el resto son SELLER (vendedores),
+-- que solo acceden al módulo de Ventas y con los permisos que el administrador les asigne.
+-- Todos inician sesión eligiendo su nombre y tecleando un PIN; se guarda el hash, nunca el PIN.
+CREATE TABLE app_user (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('ADMIN', 'SELLER')),
+    pin_hash TEXT NOT NULL,
+    pin_salt TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+-- Como mucho un administrador vigente
+CREATE UNIQUE INDEX app_user_single_admin ON app_user(role) WHERE role = 'ADMIN' AND deleted_at IS NULL;
+CREATE INDEX app_user_updated ON app_user(updated_at);
+
+-- Permisos de cada vendedor dentro de Ventas (el administrador los tiene todos implícitamente).
+-- Los valores están en SellerPermission (código Kotlin).
+CREATE TABLE user_permission (
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    permission TEXT NOT NULL,
+    PRIMARY KEY (user_id, permission)
+);
+
+-- Áreas de venta en las que puede trabajar cada vendedor
+CREATE TABLE user_location (
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    location_id TEXT NOT NULL REFERENCES location(id),
+    PRIMARY KEY (user_id, location_id)
+);
+
+insert:
+INSERT INTO app_user(id, name, role, pin_hash, pin_salt, active, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, ?, ?, 1, ?, ?, NULL, ?);
+
+adminCount:
+SELECT COUNT(*) FROM app_user WHERE role = 'ADMIN' AND deleted_at IS NULL;
+
+selectAdmin:
+SELECT * FROM app_user WHERE role = 'ADMIN' AND deleted_at IS NULL;
+
+-- Lista para la pantalla de inicio de sesión
+selectForLogin:
+SELECT * FROM app_user WHERE deleted_at IS NULL AND active = 1 ORDER BY role, name;
+
+selectSellers:
+SELECT * FROM app_user WHERE role = 'SELLER' AND deleted_at IS NULL ORDER BY name;
+
+selectById:
+SELECT * FROM app_user WHERE id = ?;
+
+updateName:
+UPDATE app_user SET name = ?, updated_at = ? WHERE id = ?;
+
+updatePin:
+UPDATE app_user SET pin_hash = ?, pin_salt = ?, updated_at = ? WHERE id = ?;
+
+setActive:
+UPDATE app_user SET active = ?, updated_at = ? WHERE id = ? AND role = 'SELLER';
+
+softDelete:
+UPDATE app_user SET deleted_at = :now, updated_at = :now WHERE id = :id AND role = 'SELLER';
+
+permissionsOf:
+SELECT permission FROM user_permission WHERE user_id = ?;
+
+grantPermission:
+INSERT OR IGNORE INTO user_permission(user_id, permission) VALUES (?, ?);
+
+revokePermission:
+DELETE FROM user_permission WHERE user_id = ? AND permission = ?;
+
+locationsOf:
+SELECT location.* FROM location
+JOIN user_location ON user_location.location_id = location.id
+WHERE user_location.user_id = ? AND location.deleted_at IS NULL AND location.active = 1
+ORDER BY location.name;
+
+assignLocation:
+INSERT OR IGNORE INTO user_location(user_id, location_id) VALUES (?, ?);
+
+unassignLocation:
+DELETE FROM user_location WHERE user_id = ? AND location_id = ?;

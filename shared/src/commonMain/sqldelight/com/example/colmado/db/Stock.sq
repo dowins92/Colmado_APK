@@ -1,0 +1,39 @@
+-- Existencias por producto y ubicación (no hay un único "stock" en el producto).
+-- Es un saldo calculado: solo lo modifica InventoryService al registrar movimientos,
+-- dentro de la misma transacción.
+CREATE TABLE stock (
+    product_id TEXT NOT NULL REFERENCES product(id),
+    location_id TEXT NOT NULL REFERENCES location(id),
+    qty_milli INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (product_id, location_id)
+);
+
+CREATE INDEX stock_location ON stock(location_id);
+
+-- Sin UPSERT (Android 7 trae SQLite 3.9): primero se asegura la fila y luego se suma.
+ensureRow:
+INSERT OR IGNORE INTO stock(product_id, location_id, qty_milli, updated_at) VALUES (?, ?, 0, ?);
+
+addQuantity:
+UPDATE stock SET qty_milli = qty_milli + :delta, updated_at = :now WHERE product_id = :productId AND location_id = :locationId;
+
+quantityOf:
+SELECT qty_milli FROM stock WHERE product_id = ? AND location_id = ?;
+
+-- Catálogo de un punto de venta: productos vigentes con su existencia en esa ubicación
+productsWithStock:
+SELECT product.*, COALESCE(stock.qty_milli, 0) AS qty_milli
+FROM product
+LEFT JOIN stock ON stock.product_id = product.id AND stock.location_id = :locationId
+WHERE product.deleted_at IS NULL AND product.active = 1
+ORDER BY product.name;
+
+-- Alertas: productos por debajo del mínimo en una ubicación
+belowMinimum:
+SELECT product.*, COALESCE(stock.qty_milli, 0) AS qty_milli
+FROM product
+LEFT JOIN stock ON stock.product_id = product.id AND stock.location_id = :locationId
+WHERE product.deleted_at IS NULL AND product.active = 1
+  AND COALESCE(stock.qty_milli, 0) <= product.min_stock_milli
+ORDER BY product.name;

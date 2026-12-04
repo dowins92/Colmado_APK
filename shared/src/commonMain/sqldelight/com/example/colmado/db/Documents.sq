@@ -1,0 +1,145 @@
+-- Documentos de operación (cabecera + líneas). Cada línea de un documento confirmado genera un
+-- movimiento de inventario en inventory_movement: una entrada de 15 productos = 1 documento, 15 movimientos.
+
+CREATE TABLE party (
+    -- Clientes y proveedores
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('CUSTOMER', 'SUPPLIER')),
+    name TEXT NOT NULL,
+    phone TEXT,
+    email TEXT,
+    tax_id TEXT,
+    notes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX party_kind ON party(kind, name);
+CREATE INDEX party_updated ON party(updated_at);
+
+CREATE TABLE document (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT NOT NULL CHECK (type IN (
+        'SALE', 'SALE_RETURN',                 -- Ventas
+        'PURCHASE', 'RECEIPT',                 -- Entradas: compra a proveedor, recepción
+        'ISSUE', 'INTERNAL_USE', 'SHRINKAGE',  -- Salidas: a área de venta, consumo interno, mermas
+        'SUPPLIER_RETURN',
+        'TRANSFER',                            -- Transferencias entre ubicaciones
+        'ADJUSTMENT', 'PHYSICAL_COUNT'         -- Ajustes y conteo físico
+    )),
+    number INTEGER NOT NULL,                   -- consecutivo por tipo y dispositivo
+    status TEXT NOT NULL CHECK (status IN ('DRAFT', 'CONFIRMED', 'CANCELLED')),
+    location_from_id TEXT REFERENCES location(id),
+    location_to_id TEXT REFERENCES location(id),
+    party_id TEXT REFERENCES party(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    cash_session_id TEXT REFERENCES cash_session(id),
+    related_document_id TEXT REFERENCES document(id), -- p. ej. la venta de una devolución
+    reason TEXT,
+    notes TEXT,
+    subtotal_cents INTEGER NOT NULL DEFAULT 0,
+    discount_cents INTEGER NOT NULL DEFAULT 0,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    confirmed_at INTEGER,
+    cancelled_at INTEGER,
+    cancelled_by TEXT REFERENCES app_user(id),
+    cancel_reason TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+-- Numeración única por tipo y dispositivo (al sincronizar, varios dispositivos numeran en paralelo)
+CREATE UNIQUE INDEX document_number ON document(type, origin_device, number);
+CREATE INDEX document_date ON document(type, created_at);
+CREATE INDEX document_updated ON document(updated_at);
+
+CREATE TABLE document_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES document(id),
+    line_no INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES product(id),
+    qty_milli INTEGER NOT NULL CHECK (qty_milli <> 0),
+    unit_price_cents INTEGER NOT NULL DEFAULT 0,
+    unit_cost_cents INTEGER NOT NULL DEFAULT 0,
+    discount_cents INTEGER NOT NULL DEFAULT 0,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX document_line_no ON document_line(document_id, line_no);
+
+-- Pagos de una venta (admite varios: pago mixto)
+CREATE TABLE payment (
+    id TEXT NOT NULL PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES document(id),
+    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'CARD', 'OTHER')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    received_cents INTEGER,  -- efectivo entregado por el cliente
+    change_cents INTEGER,    -- cambio devuelto
+    reference TEXT,          -- n.º de transferencia o voucher
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX payment_document ON payment(document_id);
+
+-- Consecutivos por tipo de documento en este dispositivo
+CREATE TABLE document_sequence (
+    type TEXT NOT NULL PRIMARY KEY,
+    last_number INTEGER NOT NULL
+);
+
+insertParty:
+INSERT INTO party(id, kind, name, phone, email, tax_id, notes, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?);
+
+selectParties:
+SELECT * FROM party WHERE kind = ? AND deleted_at IS NULL ORDER BY name;
+
+ensureSequence:
+INSERT OR IGNORE INTO document_sequence(type, last_number) VALUES (?, 0);
+
+incrementSequence:
+UPDATE document_sequence SET last_number = last_number + 1 WHERE type = ?;
+
+currentSequence:
+SELECT last_number FROM document_sequence WHERE type = ?;
+
+insertDocument:
+INSERT INTO document(id, type, number, status, location_from_id, location_to_id, party_id, user_id, cash_session_id,
+                     related_document_id, reason, notes, subtotal_cents, discount_cents, total_cents,
+                     confirmed_at, cancelled_at, cancelled_by, cancel_reason, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?);
+
+insertLine:
+INSERT INTO document_line(id, document_id, line_no, product_id, qty_milli, unit_price_cents, unit_cost_cents,
+                          discount_cents, total_cents, created_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertPayment:
+INSERT INTO payment(id, document_id, method, amount_cents, received_cents, change_cents, reference, created_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+markConfirmed:
+UPDATE document SET status = 'CONFIRMED', confirmed_at = :now, updated_at = :now WHERE id = :id AND status = 'DRAFT';
+
+markCancelled:
+UPDATE document SET status = 'CANCELLED', cancelled_at = :now, cancelled_by = :userId, cancel_reason = :reason, updated_at = :now
+WHERE id = :id AND status = 'CONFIRMED';
+
+selectDocument:
+SELECT * FROM document WHERE id = ?;
+
+linesOf:
+SELECT * FROM document_line WHERE document_id = ? ORDER BY line_no;
+
+paymentsOf:
+SELECT * FROM payment WHERE document_id = ?;
+
+documentsOfType:
+SELECT * FROM document WHERE type = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ?;

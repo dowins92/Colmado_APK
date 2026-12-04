@@ -1,0 +1,35 @@
+-- Auditoría: quién hizo qué y cuándo (inicios de sesión, anulaciones, cambios de precios, permisos…).
+-- Inmutable, igual que los movimientos.
+CREATE TABLE audit_log (
+    id TEXT NOT NULL PRIMARY KEY,
+    at INTEGER NOT NULL,
+    user_id TEXT REFERENCES app_user(id),
+    action TEXT NOT NULL,      -- p. ej. LOGIN, DOCUMENT_CANCELLED, PRICE_CHANGED
+    entity TEXT,               -- tabla afectada
+    entity_id TEXT,
+    details TEXT,              -- texto libre / JSON
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX audit_at ON audit_log(at);
+CREATE INDEX audit_entity ON audit_log(entity, entity_id);
+
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'La auditoría no se puede modificar');
+END;
+
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'La auditoría no se puede borrar');
+END;
+
+insert:
+INSERT INTO audit_log(id, at, user_id, action, entity, entity_id, details, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+recent:
+SELECT * FROM audit_log ORDER BY at DESC LIMIT ?;
+
+ofEntity:
+SELECT * FROM audit_log WHERE entity = ? AND entity_id = ? ORDER BY at DESC;

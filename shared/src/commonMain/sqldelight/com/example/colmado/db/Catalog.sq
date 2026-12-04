@@ -1,0 +1,79 @@
+-- Catálogo de productos. Importes en céntimos; cantidades en milésimas (para kg, litros…).
+
+CREATE TABLE category (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent_id TEXT REFERENCES category(id), -- subcategorías
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX category_updated ON category(updated_at);
+
+CREATE TABLE unit (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,              -- "Unidad", "Kilogramo"
+    abbreviation TEXT NOT NULL,      -- "und.", "kg"
+    allows_decimals INTEGER NOT NULL DEFAULT 0 CHECK (allows_decimals IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE TABLE product (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    category_id TEXT REFERENCES category(id),
+    unit_id TEXT NOT NULL REFERENCES unit(id),
+    barcode TEXT,
+    cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+    price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+    min_stock_milli INTEGER NOT NULL DEFAULT 0,
+    max_stock_milli INTEGER,
+    favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
+    image_path TEXT,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+-- Un código de barras no puede repetirse entre productos vigentes
+CREATE UNIQUE INDEX product_barcode ON product(barcode) WHERE barcode IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX product_category ON product(category_id);
+CREATE INDEX product_updated ON product(updated_at);
+
+insertCategory:
+INSERT INTO category(id, name, parent_id, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, ?, ?, NULL, ?);
+
+selectCategories:
+SELECT * FROM category WHERE deleted_at IS NULL ORDER BY name;
+
+insertUnit:
+INSERT INTO unit(id, name, abbreviation, allows_decimals, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, NULL, ?);
+
+selectUnits:
+SELECT * FROM unit WHERE deleted_at IS NULL ORDER BY name;
+
+insertProduct:
+INSERT INTO product(id, name, category_id, unit_id, barcode, cost_cents, price_cents, min_stock_milli, max_stock_milli,
+                    favorite, image_path, active, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?);
+
+selectProductById:
+SELECT * FROM product WHERE id = ?;
+
+selectProductByBarcode:
+SELECT * FROM product WHERE barcode = ? AND deleted_at IS NULL;
+
+updatePrice:
+UPDATE product SET price_cents = ?, cost_cents = ?, updated_at = ? WHERE id = ?;
+
+softDeleteProduct:
+UPDATE product SET deleted_at = :now, updated_at = :now WHERE id = :id;

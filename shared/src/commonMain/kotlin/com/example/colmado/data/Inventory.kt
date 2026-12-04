@@ -1,0 +1,189 @@
+package com.example.colmado.data
+
+import com.example.colmado.db.ColmadoDatabase
+
+/**
+ * Tipos de documento y cómo mueven el inventario.
+ * - OUT: sale de la ubicación origen.  - IN: entra en la ubicación destino.
+ * - MOVE: sale del origen y entra en el destino (transferencias).
+ * - SIGNED: la cantidad de cada línea lleva signo (ajustes y conteo físico) y se aplica al destino.
+ */
+enum class DocumentType(val direction: Direction, val label: String) {
+    SALE(Direction.OUT, "Venta"),
+    SALE_RETURN(Direction.IN, "Devolución de venta"),
+    PURCHASE(Direction.IN, "Compra a proveedor"),
+    RECEIPT(Direction.IN, "Recepción de mercancía"),
+    ISSUE(Direction.MOVE, "Salida a área de venta"),
+    INTERNAL_USE(Direction.OUT, "Consumo interno"),
+    SHRINKAGE(Direction.OUT, "Merma / dañado"),
+    SUPPLIER_RETURN(Direction.OUT, "Devolución a proveedor"),
+    TRANSFER(Direction.MOVE, "Transferencia"),
+    ADJUSTMENT(Direction.SIGNED, "Ajuste"),
+    PHYSICAL_COUNT(Direction.SIGNED, "Conteo físico");
+
+    enum class Direction { IN, OUT, MOVE, SIGNED }
+}
+
+enum class PaymentMethod { CASH, TRANSFER, CARD, OTHER }
+
+data class LineInput(
+    val productId: String,
+    val qtyMilli: Long,
+    val unitPriceCents: Long = 0,
+    val unitCostCents: Long = 0,
+    val discountCents: Long = 0,
+)
+
+data class PaymentInput(
+    val method: PaymentMethod,
+    val amountCents: Long,
+    val receivedCents: Long? = null,
+    val changeCents: Long? = null,
+    val reference: String? = null,
+)
+
+data class DocumentInput(
+    val type: DocumentType,
+    val userId: String,
+    val lines: List<LineInput>,
+    val fromLocationId: String? = null,
+    val toLocationId: String? = null,
+    val partyId: String? = null,
+    val cashSessionId: String? = null,
+    val relatedDocumentId: String? = null,
+    val discountCents: Long = 0,
+    val payments: List<PaymentInput> = emptyList(),
+    val reason: String? = null,
+    val notes: String? = null,
+)
+
+sealed interface PostResult {
+    data class Posted(val documentId: String, val number: Long) : PostResult
+    data class InsufficientStock(val productId: String, val locationId: String, val availableMilli: Long, val requestedMilli: Long) : PostResult
+    data class Invalid(val reason: String) : PostResult
+}
+
+private class StockShortage(val result: PostResult.InsufficientStock) : Exception()
+
+/**
+ * Registra documentos de inventario. Todo ocurre en UNA transacción: cabecera, líneas, pagos,
+ * movimientos y existencias se guardan juntos o no se guarda nada.
+ */
+class InventoryService(
+    private val db: ColmadoDatabase,
+    private val deviceCode: String,
+    private val clock: () -> Long = ::nowMillis,
+    /** Si es false (por defecto), no se puede dejar una existencia en negativo. */
+    private val allowNegativeStock: () -> Boolean = { false },
+) {
+    fun post(input: DocumentInput): PostResult {
+        validate(input)?.let { return PostResult.Invalid(it) }
+        return try {
+            db.transactionWithResult {
+                val now = clock()
+                val docId = newId()
+                val number = nextNumber(input.type)
+                val subtotal = input.lines.sumOf { lineTotal(it) }
+                db.documentsQueries.insertDocument(
+                    id = docId, type = input.type.name, number = number,
+                    location_from_id = input.fromLocationId, location_to_id = input.toLocationId,
+                    party_id = input.partyId, user_id = input.userId, cash_session_id = input.cashSessionId,
+                    related_document_id = input.relatedDocumentId, reason = input.reason, notes = input.notes,
+                    subtotal_cents = subtotal, discount_cents = input.discountCents, total_cents = subtotal - input.discountCents,
+                    created_at = now, updated_at = now, origin_device = deviceCode,
+                )
+                input.lines.forEachIndexed { index, line ->
+                    val lineId = newId()
+                    db.documentsQueries.insertLine(
+                        lineId, docId, (index + 1).toLong(), line.productId, line.qtyMilli, line.unitPriceCents,
+                        line.unitCostCents, line.discountCents, lineTotal(line), now, deviceCode,
+                    )
+                    applyLine(input, docId, lineId, line, now)
+                }
+                input.payments.forEach { p ->
+                    db.documentsQueries.insertPayment(
+                        newId(), docId, p.method.name, p.amountCents, p.receivedCents, p.changeCents, p.reference, now, deviceCode,
+                    )
+                }
+                db.documentsQueries.markConfirmed(now, docId)
+                PostResult.Posted(docId, number)
+            }
+        } catch (e: StockShortage) {
+            e.result // la transacción ya se revirtió
+        }
+    }
+
+    /**
+     * Anula un documento confirmado: genera los movimientos inversos (el historial no se toca)
+     * y lo marca como anulado, en una sola transacción.
+     */
+    fun cancel(documentId: String, userId: String, reason: String): PostResult {
+        val doc = db.documentsQueries.selectDocument(documentId).executeAsOneOrNull() ?: return PostResult.Invalid("El documento no existe")
+        if (doc.status != "CONFIRMED") return PostResult.Invalid("Solo se pueden anular documentos confirmados")
+        if (reason.isBlank()) return PostResult.Invalid("Indica el motivo de la anulación")
+        return try {
+            db.transactionWithResult {
+                val now = clock()
+                db.movementsQueries.ofDocument(documentId).executeAsList().forEach { m ->
+                    move(documentId, m.document_line_id, m.product_id, m.location_id, -m.qty_delta_milli, userId, now)
+                }
+                db.documentsQueries.markCancelled(now, userId, reason, documentId)
+                db.auditQueries.insert(newId(), now, userId, "DOCUMENT_CANCELLED", "document", documentId, reason, deviceCode)
+                PostResult.Posted(documentId, doc.number)
+            }
+        } catch (e: StockShortage) {
+            e.result
+        }
+    }
+
+    fun stockOf(productId: String, locationId: String): Long =
+        db.stockQueries.quantityOf(productId, locationId).executeAsOneOrNull() ?: 0L
+
+    private fun validate(input: DocumentInput): String? {
+        if (input.lines.isEmpty()) return "El documento no tiene líneas"
+        if (input.lines.any { it.qtyMilli == 0L }) return "Hay líneas con cantidad cero"
+        if (input.type.direction != DocumentType.Direction.SIGNED && input.lines.any { it.qtyMilli < 0 }) return "Las cantidades deben ser positivas"
+        return when (input.type.direction) {
+            DocumentType.Direction.OUT -> if (input.fromLocationId == null) "Falta la ubicación de origen" else null
+            DocumentType.Direction.IN, DocumentType.Direction.SIGNED -> if (input.toLocationId == null) "Falta la ubicación de destino" else null
+            DocumentType.Direction.MOVE -> when {
+                input.fromLocationId == null || input.toLocationId == null -> "Faltan las ubicaciones de origen y destino"
+                input.fromLocationId == input.toLocationId -> "El origen y el destino deben ser distintos"
+                else -> null
+            }
+        }
+    }
+
+    private fun applyLine(input: DocumentInput, docId: String, lineId: String, line: LineInput, now: Long) {
+        when (input.type.direction) {
+            DocumentType.Direction.OUT -> move(docId, lineId, line.productId, input.fromLocationId!!, -line.qtyMilli, input.userId, now)
+            DocumentType.Direction.IN -> move(docId, lineId, line.productId, input.toLocationId!!, line.qtyMilli, input.userId, now)
+            DocumentType.Direction.SIGNED -> move(docId, lineId, line.productId, input.toLocationId!!, line.qtyMilli, input.userId, now)
+            DocumentType.Direction.MOVE -> {
+                move(docId, lineId, line.productId, input.fromLocationId!!, -line.qtyMilli, input.userId, now)
+                move(docId, lineId, line.productId, input.toLocationId!!, line.qtyMilli, input.userId, now)
+            }
+        }
+    }
+
+    /** Un movimiento: actualiza la existencia y deja constancia inmutable del cambio. */
+    private fun move(docId: String, lineId: String, productId: String, locationId: String, delta: Long, userId: String, now: Long) {
+        db.stockQueries.ensureRow(productId, locationId, now)
+        val current = db.stockQueries.quantityOf(productId, locationId).executeAsOne()
+        val after = current + delta
+        if (after < 0 && !allowNegativeStock()) {
+            throw StockShortage(PostResult.InsufficientStock(productId, locationId, current, -delta))
+        }
+        db.stockQueries.addQuantity(delta, now, productId, locationId)
+        db.movementsQueries.insert(newId(), docId, lineId, productId, locationId, delta, after, userId, now, deviceCode)
+    }
+
+    private fun nextNumber(type: DocumentType): Long {
+        db.documentsQueries.ensureSequence(type.name)
+        db.documentsQueries.incrementSequence(type.name)
+        return db.documentsQueries.currentSequence(type.name).executeAsOne()
+    }
+
+    private fun lineTotal(line: LineInput): Long =
+        line.unitPriceCents * line.qtyMilli / Qty.ONE - line.discountCents
+}
