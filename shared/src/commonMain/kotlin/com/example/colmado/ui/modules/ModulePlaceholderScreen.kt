@@ -24,16 +24,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.colmado.ui.components.Chevron
-import com.example.colmado.ui.components.PosIllustration
-import com.example.colmado.ui.components.WarehouseIllustration
 import com.example.colmado.ui.theme.ColmadoColors
-import com.example.colmado.ui.welcome.Module
 
-/** Pantalla provisional de cada módulo hasta que se construyan sus submódulos. */
+/** Barra superior azul marino con botón atrás y franja del color del módulo. */
 @Composable
-fun ModulePlaceholderScreen(module: Module, onBack: () -> Unit) {
-    val accent = if (module == Module.Venta) ColmadoColors.Blue else ColmadoColors.Orange
-    Column(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
+fun ModuleTopBar(title: String, accent: Color, onBack: () -> Unit) {
+    Column {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -47,18 +43,31 @@ fun ModulePlaceholderScreen(module: Module, onBack: () -> Unit) {
                 Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) { Chevron(Modifier.size(24.dp), pointsLeft = true) }
-            Text(module.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Box(Modifier.fillMaxWidth().height(5.dp).background(accent))
+    }
+}
+
+/** Pantalla provisional hasta que se maquete la pantalla real. */
+@Composable
+fun PlaceholderScreen(
+    title: String,
+    accent: Color,
+    message: String,
+    onBack: () -> Unit,
+    art: @Composable (Modifier) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
+        ModuleTopBar(title, accent, onBack)
         Column(
             Modifier.fillMaxSize().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            val art = Modifier.fillMaxWidth().height(160.dp)
-            if (module == Module.Venta) PosIllustration(art) else WarehouseIllustration(art)
+            art(Modifier.fillMaxWidth().height(160.dp))
             Text(
-                "Los submódulos de ${module.title} se irán añadiendo aquí.",
+                message,
                 fontSize = 18.sp,
                 color = ColmadoColors.NavyText,
                 textAlign = TextAlign.Center,

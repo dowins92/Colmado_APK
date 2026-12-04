@@ -20,7 +20,7 @@ import kotlin.math.min
  * Dibuja en un lienzo virtual de [vw] x [vh] unidades, escalado y centrado dentro del Canvas.
  * Así cada ilustración se describe con coordenadas fijas y se adapta a cualquier tamaño.
  */
-private class Virtual(scope: DrawScope, vw: Float, vh: Float) {
+internal class Virtual(scope: DrawScope, vw: Float, vh: Float) {
     val s = min(scope.size.width / vw, scope.size.height / vh)
     private val ox = (scope.size.width - vw * s) / 2f
     private val oy = (scope.size.height - vh * s) / 2f
@@ -29,10 +29,10 @@ private class Virtual(scope: DrawScope, vw: Float, vh: Float) {
     fun r(v: Float) = CornerRadius(v * s, v * s)
 }
 
-private fun DrawScope.box(v: Virtual, l: Float, t: Float, r: Float, b: Float, color: Color, radius: Float = 0f) =
+internal fun DrawScope.box(v: Virtual, l: Float, t: Float, r: Float, b: Float, color: Color, radius: Float = 0f) =
     drawRoundRect(color, v.p(l, t), v.sz(r - l, b - t), v.r(radius))
 
-private fun Virtual.path(vararg pts: Pair<Float, Float>, close: Boolean = true) = Path().apply {
+internal fun Virtual.path(vararg pts: Pair<Float, Float>, close: Boolean = true) = Path().apply {
     pts.forEachIndexed { i, (x, y) -> val o = p(x, y); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
     if (close) close()
 }
@@ -68,8 +68,8 @@ fun Awning(modifier: Modifier = Modifier) = Canvas(modifier) {
 
 /** Carrito con líneas de velocidad, junto al nombre de la marca. */
 @Composable
-fun SpeedCart(modifier: Modifier = Modifier) = Canvas(modifier) {
-    val w = size.width * 0.78f
+fun SpeedCart(modifier: Modifier = Modifier, speedLines: Boolean = true) = Canvas(modifier) {
+    val w = if (speedLines) size.width * 0.78f else size.width
     val h = size.height
     val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     val basket = Path().apply {
@@ -84,6 +84,7 @@ fun SpeedCart(modifier: Modifier = Modifier) = Canvas(modifier) {
     drawPath(basket, Color.White, style = stroke)
     drawCircle(Color.White, h * 0.07f, Offset(w * 0.4f, h * 0.9f), style = stroke)
     drawCircle(Color.White, h * 0.07f, Offset(w * 0.8f, h * 0.9f), style = stroke)
+    if (!speedLines) return@Canvas
     val lineX = size.width * 0.82f
     listOf(0.32f to 1f, 0.46f to 0.8f, 0.6f to 0.55f).forEach { (y, len) ->
         drawLine(
@@ -176,10 +177,10 @@ fun WarehouseIllustration(modifier: Modifier = Modifier) = Canvas(modifier) {
 
 /** Silueta de ciudad con palmeras y capitolio, más las olas del pie de pantalla. */
 @Composable
-fun SkylineFooter(modifier: Modifier = Modifier) = Canvas(modifier) {
+fun SkylineFooter(modifier: Modifier = Modifier, waves: Boolean = true) = Canvas(modifier) {
     val w = size.width
     val h = size.height
-    val ground = h * 0.86f
+    val ground = if (waves) h * 0.86f else h
     val far = ColmadoColors.Skyline.copy(alpha = 0.45f)
     val near = ColmadoColors.Skyline.copy(alpha = 0.7f)
     val window = Color.White.copy(alpha = 0.45f)
@@ -249,6 +250,7 @@ fun SkylineFooter(modifier: Modifier = Modifier) = Canvas(modifier) {
     palm(w * 0.05f, h * 0.62f)
     palm(w * 0.17f, h * 0.48f)
 
+    if (!waves) return@Canvas
     // Olas inferiores: naranja y azul marino
     val orange = Path().apply {
         moveTo(0f, ground)
