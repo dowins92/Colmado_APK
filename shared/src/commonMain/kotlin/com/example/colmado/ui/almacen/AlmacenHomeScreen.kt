@@ -56,6 +56,7 @@ fun AlmacenHomeScreen(
     userName: String,
     onOpenVenta: () -> Unit,
     onOpenGroup: (AlmacenGroup) -> Unit,
+    onAbout: () -> Unit,
     onLogout: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
@@ -74,7 +75,7 @@ fun AlmacenHomeScreen(
                 AlmacenPanel(onOpenGroup)
             }
             Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
-            AppFooter(version = "v1.0", onLogout = onLogout)
+            AppFooter(version = com.example.colmado.AppVersion, onAbout = onAbout, onLogout = onLogout)
         }
     }
 }

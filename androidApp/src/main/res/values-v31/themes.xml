@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: splash del sistema solo con el fondo; el logo y la barra los dibuja la app -->
+    <style name="Theme.Colmado" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/colmado_navy</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/colmado_navy</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_empty</item>
+    </style>
+</resources>

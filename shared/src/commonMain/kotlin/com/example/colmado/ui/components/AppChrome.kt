@@ -120,7 +120,7 @@ private fun UserBadge(userName: String) {
 
 /** Pie con silueta de ciudad y barra de versión / cerrar sesión. */
 @Composable
-fun AppFooter(version: String, onLogout: () -> Unit, modifier: Modifier = Modifier) {
+fun AppFooter(version: String, onAbout: () -> Unit, onLogout: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         SkylineFooter(Modifier.fillMaxWidth().height(56.dp), waves = false)
         Row(
@@ -134,8 +134,14 @@ fun AppFooter(version: String, onLogout: () -> Unit, modifier: Modifier = Modifi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InfoIcon(Modifier.size(22.dp))
-            Text("Colmado  $version", color = Color.White, fontSize = 16.sp, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onAbout).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                InfoIcon(Modifier.size(22.dp))
+                Text("Colmado  $version", color = Color.White, fontSize = 16.sp, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
+            }
             Spacer(Modifier.weight(1f))
             Box(Modifier.width(1.5.dp).height(26.dp).background(Color.White.copy(alpha = 0.6f)))
             Row(

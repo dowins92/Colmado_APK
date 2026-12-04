@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fondo azul marino desde el arranque para enlazar sin saltos con el splash de Compose -->
+    <style name="Theme.Colmado" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/colmado_navy</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
