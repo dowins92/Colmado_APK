@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import colmado.shared.generated.resources.Res
 import colmado.shared.generated.resources.colmado_logo
 import colmado.shared.generated.resources.khronos_emblem
+import com.example.colmado.licensing.Dates
 import com.example.colmado.platform.rememberDeviceCode
 import com.example.colmado.platform.rememberShareText
 import com.example.colmado.platform.rememberTextFilePicker
@@ -73,6 +76,7 @@ sealed interface ActivationStatus {
     data object Idle : ActivationStatus
     data object Checking : ActivationStatus
     data class Failed(val reason: String) : ActivationStatus
+    data class Success(val business: String, val expiresOn: String) : ActivationStatus
 }
 
 private val Success = Color(0xFF1FA34A)
@@ -88,15 +92,18 @@ private val Muted = Color(0xFF6B7A99)
  *
  * @param status resultado del último intento.
  * @param onLicense recibe el contenido de la licencia para verificarlo.
- * @param onSkip acceso temporal mientras la verificación no esté implementada (modo desarrollo).
+ * @param onCancel si no es null, permite volver sin cargar licencia (p. ej. al renovar una que sigue vigente).
  */
 @Composable
 fun ActivationScreen(
     status: ActivationStatus,
     onLicense: (String) -> Unit,
-    onSkip: (() -> Unit)? = null,
+    onDismissStatus: () -> Unit = {},
+    onCancel: (() -> Unit)? = null,
 ) {
     val deviceCode = rememberDeviceCode()
+    // Errores al leer el archivo (vacío, ilegible): se muestran igual que los de verificación
+    var pickError by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         val wide = maxWidth >= 760.dp
         Column(
@@ -111,17 +118,17 @@ fun ActivationScreen(
             if (wide) {
                 Row(steps, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     DeviceCodeCard(deviceCode, Modifier.weight(1f))
-                    LicenseCard(status, onLicense, Modifier.weight(1f))
+                    LicenseCard(onLicense, onPickError = { pickError = it }, Modifier.weight(1f))
                 }
             } else {
                 Column(steps, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     DeviceCodeCard(deviceCode)
-                    LicenseCard(status, onLicense)
+                    LicenseCard(onLicense, onPickError = { pickError = it })
                 }
             }
             Spacer(Modifier.height(24.dp))
             Spacer(Modifier.weight(1f))
-            SupportFooter(onSkip)
+            SupportFooter(onCancel)
         }
         // Franja azul tras la barra de estado para que la hora y la batería se lean al hacer scroll
         Box(
@@ -130,6 +137,55 @@ fun ActivationScreen(
                 .windowInsetsTopHeight(WindowInsets.statusBars)
                 .background(ColmadoColors.Navy)
         )
+        // El resultado se superpone a toda la pantalla: así se ve aunque el usuario esté arriba del todo
+        StatusOverlay(
+            status = pickError?.let { ActivationStatus.Failed(it) } ?: status,
+            onDismiss = { pickError = null; onDismissStatus() },
+        )
+    }
+}
+
+/** Verificando…, éxito o error, por encima de la pantalla de activación. */
+@Composable
+private fun StatusOverlay(status: ActivationStatus, onDismiss: () -> Unit) {
+    if (status == ActivationStatus.Idle) return
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(remember { MutableInteractionSource() }, null) { if (status is ActivationStatus.Failed) onDismiss() }
+            .padding(28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (status) {
+                ActivationStatus.Checking -> {
+                    CircularProgressIndicator(color = ColmadoColors.Blue, modifier = Modifier.size(52.dp))
+                    Text("Verificando licencia…", color = ColmadoColors.NavyText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
+                is ActivationStatus.Success -> {
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(Success), contentAlignment = Alignment.Center) {
+                        Text("✓", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("¡Colmado activado!", color = ColmadoColors.NavyText, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(status.business, color = ColmadoColors.NavyText, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text("Licencia válida hasta el ${Dates.format(status.expiresOn)}", color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                }
+                is ActivationStatus.Failed -> {
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(Danger), contentAlignment = Alignment.Center) {
+                        Text("!", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("No se pudo activar", color = ColmadoColors.NavyText, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(status.reason, color = ColmadoColors.NavyText, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+                    ActionButton("Entendido", background = ColmadoColors.Blue, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = onDismiss)
+                }
+                ActivationStatus.Idle -> Unit
+            }
+        }
     }
 }
 
@@ -251,16 +307,15 @@ private fun DeviceCodeCard(deviceCode: String, modifier: Modifier = Modifier) {
 
 /** Paso 2: cargar el archivo .lic o pegar el texto de la licencia. */
 @Composable
-private fun LicenseCard(status: ActivationStatus, onLicense: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun LicenseCard(onLicense: (String) -> Unit, onPickError: (String) -> Unit, modifier: Modifier = Modifier) {
     // rememberSaveable: el texto pegado sobrevive si Android recrea la app
     var pasted by rememberSaveable { mutableStateOf("") }
     var showPaste by rememberSaveable { mutableStateOf(false) }
-    var pickError by remember { mutableStateOf<String?>(null) }
     val pickFile = rememberTextFilePicker { content ->
         when {
-            content == null -> pickError = null // cancelado
-            content.isBlank() -> pickError = "El archivo está vacío"
-            else -> { pickError = null; onLicense(content) }
+            content == null -> Unit // cancelado
+            content.isBlank() -> onPickError("El archivo está vacío o no se pudo leer.")
+            else -> onLicense(content)
         }
     }
     StepCard(number = 2, title = "Carga tu licencia", subtitle = "Cuando recibas el archivo .lic, ábrelo aquí", modifier = modifier) {
@@ -308,27 +363,6 @@ private fun LicenseCard(status: ActivationStatus, onLicense: (String) -> Unit, m
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 ) { if (pasted.isNotBlank()) onLicense(pasted.trim()) }
             }
-        }
-        val message: Pair<String, Color>? = when {
-            pickError != null -> pickError!! to Danger
-            status is ActivationStatus.Checking -> "Verificando licencia…" to ColmadoColors.Blue
-            status is ActivationStatus.Failed -> status.reason to Danger
-            else -> null
-        }
-        if (message != null) {
-            Text(
-                message.first,
-                color = message.second,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(message.second.copy(alpha = 0.1f))
-                    .padding(12.dp),
-            )
         }
         Text(
             "Puedes cerrar la app mientras esperas la licencia: al volver, este paso seguirá disponible.",
@@ -390,7 +424,7 @@ private fun ActionButton(
 }
 
 @Composable
-private fun SupportFooter(onSkip: (() -> Unit)?) {
+private fun SupportFooter(onCancel: (() -> Unit)?) {
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -402,15 +436,15 @@ private fun SupportFooter(onSkip: (() -> Unit)?) {
                 Text("Contacta con KHRONOS DeV", color = Muted, fontSize = 12.sp)
             }
         }
-        if (onSkip != null) {
+        if (onCancel != null) {
             Text(
-                "Omitir (modo desarrollo)",
+                "Volver sin cambiar la licencia",
                 color = Muted,
                 fontSize = 12.sp,
                 modifier = Modifier
                     .padding(top = 10.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onSkip)
+                    .clickable(onClick = onCancel)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

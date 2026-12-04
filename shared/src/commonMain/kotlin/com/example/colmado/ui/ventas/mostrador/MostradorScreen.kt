@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.colmado.PlatformBackHandler
+import com.example.colmado.licensing.LicenseAccess
+import com.example.colmado.licensing.LocalLicenseAccess
 import com.example.colmado.ui.components.BarcodeIcon
 import com.example.colmado.ui.components.CartIcon
 import com.example.colmado.ui.components.Chevron
@@ -212,6 +214,7 @@ private fun Catalog(
     bottomPadding: androidx.compose.ui.unit.Dp,
     minCardWidth: androidx.compose.ui.unit.Dp = 150.dp,
 ) {
+    val readOnly = LocalLicenseAccess.current.readOnly
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
@@ -269,7 +272,9 @@ private fun Catalog(
             modifier = Modifier.fillMaxSize(),
         ) {
             items(vm.filtered, key = { it.id }) { product ->
-                ProductCard(product, inCart = vm.qtyOf(product)) { vm.add(product) }
+                ProductCard(product, inCart = vm.qtyOf(product)) {
+                    if (readOnly) vm.message = LicenseAccess.READ_ONLY_MESSAGE else vm.add(product)
+                }
             }
         }
     }

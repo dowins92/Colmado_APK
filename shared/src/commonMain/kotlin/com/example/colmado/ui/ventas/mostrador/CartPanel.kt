@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.colmado.licensing.LocalLicenseAccess
 import com.example.colmado.ui.components.CartIcon
 import com.example.colmado.ui.components.Chevron
 import com.example.colmado.ui.components.ClockIcon
@@ -206,6 +207,9 @@ private fun QtyButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
 /** Zona de cobro: descuento, totales, forma de pago, importe recibido y botón Cobrar. */
 @Composable
 private fun ChargeSection(vm: MostradorViewModel) {
+    // Licencia vencida: solo lectura, no se puede cobrar
+    val readOnly = LocalLicenseAccess.current.readOnly
+    val enabled = vm.canCharge && !readOnly
     Column(
         Modifier
             .fillMaxWidth()
@@ -244,11 +248,11 @@ private fun ChargeSection(vm: MostradorViewModel) {
                 .fillMaxWidth()
                 .height(58.dp)
                 .clip(shape)
-                .background(if (vm.canCharge) ColmadoColors.Orange else Color(0xFFF3C9A3))
-                .clickable(enabled = vm.canCharge, onClick = vm::charge),
+                .background(if (enabled) ColmadoColors.Orange else Color(0xFFF3C9A3))
+                .clickable(enabled = enabled, onClick = vm::charge),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Cobrar ${vm.total.money()}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text(if (readOnly) "Solo lectura · licencia vencida" else "Cobrar ${vm.total.money()}", color = Color.White, fontSize = if (readOnly) 16.sp else 20.sp, fontWeight = FontWeight.ExtraBold)
         }
     }
 }

@@ -3,33 +3,49 @@ package com.example.colmado
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import com.example.colmado.ui.activation.ActivationScreen
-import com.example.colmado.ui.activation.ActivationStatus
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
+import com.example.colmado.licensing.Dates
+import com.example.colmado.licensing.LicenseAccess
+import com.example.colmado.licensing.LicenseCheck
+import com.example.colmado.licensing.LicenseManager
+import com.example.colmado.licensing.LicenseModule
+import com.example.colmado.licensing.LicenseState
+import com.example.colmado.licensing.LocalLicenseAccess
+import com.example.colmado.platform.rememberDeviceCode
+import com.example.colmado.platform.rememberLicenseStore
+import com.example.colmado.platform.todayIso
+import com.example.colmado.ui.about.AboutScreen
+import com.example.colmado.ui.activation.ActivationScreen
+import com.example.colmado.ui.activation.ActivationStatus
+import com.example.colmado.ui.activation.ClockTamperedScreen
+import com.example.colmado.ui.activation.LicenseNoticeDialog
+import com.example.colmado.ui.activation.ModuleNotLicensedDialog
 import com.example.colmado.ui.almacen.AlmacenFeature
 import com.example.colmado.ui.almacen.AlmacenGroup
 import com.example.colmado.ui.almacen.AlmacenGroupScreen
 import com.example.colmado.ui.almacen.AlmacenHomeScreen
 import com.example.colmado.ui.components.AlmacenGroupIcon
 import com.example.colmado.ui.components.VentasIconArt
-import com.example.colmado.ui.ventas.VentasFeature
-import com.example.colmado.ui.ventas.VentasHomeScreen
-import com.example.colmado.ui.ventas.mostrador.MostradorScreen
-import com.example.colmado.ui.about.AboutScreen
 import com.example.colmado.ui.modules.PlaceholderScreen
 import com.example.colmado.ui.splash.SplashScreen
 import com.example.colmado.ui.theme.ColmadoColors
 import com.example.colmado.ui.theme.ColmadoTheme
+import com.example.colmado.ui.ventas.VentasFeature
+import com.example.colmado.ui.ventas.VentasHomeScreen
+import com.example.colmado.ui.ventas.mostrador.MostradorScreen
 import com.example.colmado.ui.welcome.Module
 import com.example.colmado.ui.welcome.WelcomeScreen
+import kotlinx.coroutines.delay
+
+const val AppVersion = "v1.0"
 
 /** Pantallas de la app. Cada una se serializa como ruta de texto para sobrevivir a la rotación. */
 sealed interface Screen {
@@ -65,64 +81,117 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
     restore = { routes -> routes.map(Screen::fromRoute) },
 )
 
+private enum class AppStage { Splash, Activation, ClockError, Main }
+
 @Composable
 @Preview
 fun App() {
     ColmadoTheme {
-        // Splash → activación (mientras no haya licencia válida) → app
+        val store = rememberLicenseStore()
+        val deviceCode = rememberDeviceCode()
+        val manager = remember { LicenseManager(store, deviceCode, ::todayIso) }
+        var licenseState by remember { mutableStateOf(manager.evaluate()) }
+        fun refresh() { licenseState = manager.evaluate() }
+        fun stageFor(state: LicenseState) = when (state) {
+            LicenseState.NotActivated -> AppStage.Activation
+            is LicenseState.ClockTampered -> AppStage.ClockError
+            else -> AppStage.Main
+        }
+
+        // Splash → activación (si no hay licencia) o aviso de reloj → app
         var stage by rememberSaveable { mutableStateOf(AppStage.Splash) }
-        Crossfade(stage, animationSpec = tween(450)) { current ->
-            when (current) {
-                AppStage.Splash -> SplashScreen(version = AppVersion, onFinished = { stage = AppStage.Activation })
-                AppStage.Activation -> ActivationFlow(onActivated = { stage = AppStage.Main })
-                AppStage.Main -> AppNavigation()
+        // Si la app se recrea (rotación), se reevalúa: nunca se entra en Main sin licencia
+        LaunchedEffect(stage, licenseState) {
+            if (stage == AppStage.Main && stageFor(licenseState) != AppStage.Main) stage = stageFor(licenseState)
+        }
+
+        CompositionLocalProvider(LocalLicenseAccess provides LicenseAccess(licenseState)) {
+            Crossfade(stage, animationSpec = tween(450)) { current ->
+                when (current) {
+                    AppStage.Splash -> SplashScreen(version = AppVersion, onFinished = { refresh(); stage = stageFor(licenseState) })
+                    AppStage.Activation -> ActivationFlow(
+                        manager = manager,
+                        onActivated = { refresh(); stage = AppStage.Main },
+                        // Desde una renovación (ya había licencia) se puede volver sin cargar nada
+                        onCancel = if (licenseState != LicenseState.NotActivated) ({ stage = AppStage.Main }) else null,
+                    )
+                    AppStage.ClockError -> ClockTamperedScreen(
+                        state = licenseState as? LicenseState.ClockTampered,
+                        onRetry = { refresh(); stage = stageFor(licenseState) },
+                    )
+                    AppStage.Main -> AppNavigation(onLoadLicense = { stage = AppStage.Activation })
+                }
             }
         }
     }
 }
 
-private enum class AppStage { Splash, Activation, Main }
-
 @Composable
-private fun ActivationFlow(onActivated: () -> Unit) {
+private fun ActivationFlow(manager: LicenseManager, onActivated: () -> Unit, onCancel: (() -> Unit)?) {
     var status by remember { mutableStateOf<ActivationStatus>(ActivationStatus.Idle) }
     var pending by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pending) {
-        if (pending == null) return@LaunchedEffect
+        val text = pending ?: return@LaunchedEffect
         status = ActivationStatus.Checking
-        delay(700)
-        // TODO(licencias, paso 3): verificar firma ECDSA, código de dispositivo y expiración, y guardar la activación
-        status = ActivationStatus.Failed("Licencia recibida. La verificación se activará en el siguiente paso del desarrollo.")
+        delay(500)
+        // activate() guarda la licencia antes de devolver: cerrar la app ahora ya no pierde la activación
+        status = when (val check = manager.activate(text)) {
+            is LicenseCheck.Valid -> ActivationStatus.Success(check.license.business, check.license.expiresOn)
+            is LicenseCheck.Expired -> ActivationStatus.Failed(
+                "Esta licencia venció el ${Dates.format(check.license.expiresOn)}. Solicita una renovación."
+            )
+            is LicenseCheck.WrongDevice -> ActivationStatus.Failed(
+                "Esta licencia es para otro dispositivo (${check.license.deviceCode}). Pide una licencia para el código de este dispositivo."
+            )
+            LicenseCheck.BadSignature -> ActivationStatus.Failed("La licencia no es auténtica o ha sido modificada.")
+            LicenseCheck.InvalidFormat -> ActivationStatus.Failed("El contenido no es una licencia de Colmado.")
+        }
         pending = null
+    }
+    // Efecto aparte: limpiar `pending` arriba cancela su corrutina, así que la entrada a la app va aquí
+    LaunchedEffect(status) {
+        if (status is ActivationStatus.Success) {
+            delay(2200)
+            onActivated()
+        }
     }
     ActivationScreen(
         status = status,
         onLicense = { pending = it },
-        onSkip = onActivated, // temporal: acceso de desarrollo hasta que exista la verificación
+        onDismissStatus = { status = ActivationStatus.Idle },
+        onCancel = onCancel,
     )
 }
 
-const val AppVersion = "v1.0"
-
 @Composable
-private fun AppNavigation() {
+private fun AppNavigation(onLoadLicense: () -> Unit) {
+    val access = LocalLicenseAccess.current
     var stack by rememberSaveable(stateSaver = BackStackSaver) { mutableStateOf(listOf<Screen>(Screen.Welcome)) }
+    var blockedModule by remember { mutableStateOf<LicenseModule?>(null) }
+    // Aviso de vencimiento próximo o de licencia vencida: una vez por sesión
+    var noticeShown by rememberSaveable { mutableStateOf(false) }
+
     fun push(screen: Screen) { stack = stack + screen }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     fun resetTo(screen: Screen) { stack = listOf(screen) }
-    // Saltar entre Venta y Almacén sin apilar pantallas: siempre "Bienvenida → módulo"
-    fun switchModule(screen: Screen) { stack = listOf(Screen.Welcome, screen) }
+
+    /** Abre un módulo si la licencia lo incluye. Entre módulos no se apilan pantallas: "Bienvenida → módulo". */
+    fun openModule(module: LicenseModule, fromWelcome: Boolean) {
+        if (!access.allows(module)) { blockedModule = module; return }
+        val target = if (module == LicenseModule.Venta) Screen.Venta else Screen.Almacen
+        if (fromWelcome) push(target) else stack = listOf(Screen.Welcome, target)
+    }
 
     PlatformBackHandler(enabled = stack.size > 1) { pop() }
 
     when (val screen = stack.last()) {
         Screen.Welcome -> WelcomeScreen(onModuleSelected = {
-            push(if (it == Module.Venta) Screen.Venta else Screen.Almacen)
+            openModule(if (it == Module.Venta) LicenseModule.Venta else LicenseModule.Almacen, fromWelcome = true)
         })
         Screen.Venta -> VentasHomeScreen(
             userName = "Admin",
             onOpenFeature = { push(Screen.VentaFeature(it)) },
-            onOpenAlmacen = { switchModule(Screen.Almacen) },
+            onOpenAlmacen = { openModule(LicenseModule.Almacen, fromWelcome = false) },
             onAbout = { push(Screen.About) },
             onLogout = { resetTo(Screen.Welcome) },
         )
@@ -137,12 +206,12 @@ private fun AppNavigation() {
         }
         Screen.Almacen -> AlmacenHomeScreen(
             userName = "Admin",
-            onOpenVenta = { switchModule(Screen.Venta) },
+            onOpenVenta = { openModule(LicenseModule.Venta, fromWelcome = false) },
             onOpenGroup = { push(Screen.Group(it)) },
             onAbout = { push(Screen.About) },
             onLogout = { resetTo(Screen.Welcome) },
         )
-        Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop)
+        Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop, onLoadLicense = onLoadLicense)
         is Screen.Group -> AlmacenGroupScreen(
             group = screen.group,
             onBack = ::pop,
@@ -154,5 +223,17 @@ private fun AppNavigation() {
             message = "Pendiente de maquetar: ${screen.feature.title}.",
             onBack = ::pop,
         ) { AlmacenGroupIcon(screen.feature.icon, it) }
+    }
+
+    blockedModule?.let { ModuleNotLicensedDialog(it, onDismiss = { blockedModule = null }) }
+
+    val state = access.state
+    val needsNotice = state is LicenseState.Expired || (state is LicenseState.Active && state.expiringSoon)
+    if (needsNotice && !noticeShown) {
+        LicenseNoticeDialog(
+            state = state!!,
+            onRenew = { noticeShown = true; onLoadLicense() },
+            onDismiss = { noticeShown = true },
+        )
     }
 }

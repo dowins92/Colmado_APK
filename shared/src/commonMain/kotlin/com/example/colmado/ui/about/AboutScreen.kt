@@ -2,6 +2,8 @@ package com.example.colmado.ui.about
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -29,6 +31,10 @@ import androidx.compose.ui.unit.sp
 import colmado.shared.generated.resources.Res
 import colmado.shared.generated.resources.colmado_logo
 import colmado.shared.generated.resources.khronos_logo
+import com.example.colmado.licensing.Dates
+import com.example.colmado.licensing.LicenseState
+import com.example.colmado.licensing.LocalLicenseAccess
+import com.example.colmado.platform.rememberDeviceCode
 import com.example.colmado.ui.components.Swoosh
 import com.example.colmado.ui.modules.ModuleTopBar
 import com.example.colmado.ui.theme.ColmadoColors
@@ -36,7 +42,7 @@ import org.jetbrains.compose.resources.painterResource
 
 /** Información de la app y de la desarrolladora. */
 @Composable
-fun AboutScreen(version: String, onBack: () -> Unit) {
+fun AboutScreen(version: String, onBack: () -> Unit, onLoadLicense: () -> Unit) {
     Column(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         ModuleTopBar("Acerca de", ColmadoColors.Orange, onBack)
         Column(
@@ -79,6 +85,7 @@ fun AboutScreen(version: String, onBack: () -> Unit) {
                     lineHeight = 21.sp,
                 )
             }
+            LicenseInfoCard(onLoadLicense)
             InfoCard {
                 CardTitle("Desarrollado por")
                 Image(
@@ -94,6 +101,56 @@ fun AboutScreen(version: String, onBack: () -> Unit) {
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+/** Datos de la licencia activa y acceso a la renovación. */
+@Composable
+private fun LicenseInfoCard(onLoadLicense: () -> Unit) {
+    val access = LocalLicenseAccess.current
+    val license = access.license
+    val deviceCode = rememberDeviceCode()
+    val (statusText, statusColor) = when (val s = access.state) {
+        is LicenseState.Active -> (if (s.expiringSoon) "Vence pronto" else "Vigente") to (if (s.expiringSoon) Color(0xFFE08A00) else Color(0xFF1FA34A))
+        is LicenseState.Expired -> "Vencida · solo lectura" to Color(0xFFD93025)
+        else -> "Sin licencia" to Color(0xFF6B7A99)
+    }
+    InfoCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CardTitle("Licencia")
+            Text(
+                statusText,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 10.dp).clip(RoundedCornerShape(50)).background(statusColor)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
+        if (license != null) {
+            LicenseRow("Negocio", license.business)
+            LicenseRow("Válida hasta", Dates.format(license.expiresOn))
+            LicenseRow("Módulos", license.modules.joinToString(" + ") { it.label })
+            LicenseRow("N.º de serie", license.serial)
+        }
+        LicenseRow("Dispositivo", deviceCode)
+        Text(
+            "Cargar nueva licencia",
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp))
+                .background(ColmadoColors.Orange).clickable(onClick = onLoadLicense).padding(vertical = 13.dp),
+        )
+    }
+}
+
+@Composable
+private fun LicenseRow(label: String, value: String) {
+    Row {
+        Text(label, color = ColmadoColors.NavyText.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.width(110.dp))
+        Text(value, color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
