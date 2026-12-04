@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.colmado.PlatformBackHandler
 import com.example.colmado.licensing.LicenseAccess
+import com.example.colmado.session.LocalSession
 import com.example.colmado.licensing.LocalLicenseAccess
 import com.example.colmado.ui.components.BarcodeIcon
 import com.example.colmado.ui.components.CartIcon
@@ -81,7 +82,7 @@ fun MostradorScreen(onBack: () -> Unit, vm: MostradorViewModel = viewModel { Mos
 
         Column(Modifier.fillMaxSize()) {
             MostradorTopBar(
-                pointOfSale = vm.pointOfSale,
+                pointOfSale = LocalSession.current?.location?.name ?: vm.pointOfSale,
                 suspendedCount = vm.suspended.size,
                 onBack = onBack,
                 onOpenSuspended = { showSuspended = true },

@@ -107,6 +107,18 @@ fun LicenseNoticeDialog(state: LicenseState, onRenew: () -> Unit, onDismiss: () 
     )
 }
 
+/** El usuario no tiene permiso para lo que intenta abrir. */
+@Composable
+fun AccessDeniedDialog(message: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("Acceso restringido", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
+        text = { Text(message, color = ColmadoColors.NavyText, fontSize = 15.sp) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Entendido") } },
+    )
+}
+
 /** La licencia no incluye el módulo que se intenta abrir. */
 @Composable
 fun ModuleNotLicensedDialog(module: LicenseModule, onDismiss: () -> Unit) {

@@ -28,6 +28,17 @@ import com.example.colmado.ui.activation.ActivationStatus
 import com.example.colmado.ui.activation.ClockTamperedScreen
 import com.example.colmado.ui.activation.LicenseNoticeDialog
 import com.example.colmado.ui.activation.ModuleNotLicensedDialog
+import com.example.colmado.ui.activation.AccessDeniedDialog
+import com.example.colmado.ui.login.AdminSetupScreen
+import com.example.colmado.ui.login.LoginScreen
+import com.example.colmado.session.LocalSession
+import com.example.colmado.session.Session
+import com.example.colmado.data.DatabaseSeeder
+import com.example.colmado.data.UserException
+import com.example.colmado.data.UserService
+import com.example.colmado.data.rememberDatabase
+import com.example.colmado.db.App_user
+import com.example.colmado.db.Location
 import com.example.colmado.ui.almacen.AlmacenFeature
 import com.example.colmado.ui.almacen.AlmacenGroup
 import com.example.colmado.ui.almacen.AlmacenGroupScreen
@@ -81,7 +92,7 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
     restore = { routes -> routes.map(Screen::fromRoute) },
 )
 
-private enum class AppStage { Splash, Activation, ClockError, Main }
+private enum class AppStage { Splash, Activation, ClockError, AdminSetup, Login, Main }
 
 @Composable
 @Preview
@@ -89,37 +100,93 @@ fun App() {
     ColmadoTheme {
         val store = rememberLicenseStore()
         val deviceCode = rememberDeviceCode()
+        val db = rememberDatabase()
+        remember { DatabaseSeeder.ensureDefaults(db, deviceCode) }
+        val users = remember { UserService(db, deviceCode) }
         val manager = remember { LicenseManager(store, deviceCode, ::todayIso) }
         var licenseState by remember { mutableStateOf(manager.evaluate()) }
         fun refresh() { licenseState = manager.evaluate() }
-        fun stageFor(state: LicenseState) = when (state) {
-            LicenseState.NotActivated -> AppStage.Activation
-            is LicenseState.ClockTampered -> AppStage.ClockError
+
+        // Sesión: se guardan los ids para sobrevivir a la rotación y se reconstruye desde la base de datos
+        var sessionUserId by rememberSaveable { mutableStateOf<String?>(null) }
+        var sessionLocationId by rememberSaveable { mutableStateOf<String?>(null) }
+        val session = remember(sessionUserId, sessionLocationId) {
+            val user = sessionUserId?.let { db.usersQueries.selectById(it).executeAsOneOrNull() }
+            user?.let { Session(it, users.permissionsOf(it), sessionLocationId?.let { id -> db.locationsQueries.selectById(id).executeAsOneOrNull() }) }
+        }
+
+        fun stageFor(state: LicenseState) = when {
+            state == LicenseState.NotActivated -> AppStage.Activation
+            state is LicenseState.ClockTampered -> AppStage.ClockError
+            !users.hasAdmin() -> AppStage.AdminSetup
+            session == null -> AppStage.Login
             else -> AppStage.Main
         }
 
-        // Splash → activación (si no hay licencia) o aviso de reloj → app
+        fun startSession(user: App_user, location: Location?) {
+            users.audit(user.id, "LOGIN", location?.name)
+            sessionUserId = user.id
+            sessionLocationId = location?.id
+        }
+
+        // Splash → activación / aviso de reloj → (1.ª vez) administrador → inicio de sesión → app
         var stage by rememberSaveable { mutableStateOf(AppStage.Splash) }
-        // Si la app se recrea (rotación), se reevalúa: nunca se entra en Main sin licencia
-        LaunchedEffect(stage, licenseState) {
+        // Nunca se entra en la app sin licencia ni sesión (p. ej. si Android recrea la actividad)
+        LaunchedEffect(stage, licenseState, session) {
             if (stage == AppStage.Main && stageFor(licenseState) != AppStage.Main) stage = stageFor(licenseState)
         }
 
-        CompositionLocalProvider(LocalLicenseAccess provides LicenseAccess(licenseState)) {
+        CompositionLocalProvider(
+            LocalLicenseAccess provides LicenseAccess(licenseState),
+            LocalSession provides session,
+        ) {
             Crossfade(stage, animationSpec = tween(450)) { current ->
                 when (current) {
                     AppStage.Splash -> SplashScreen(version = AppVersion, onFinished = { refresh(); stage = stageFor(licenseState) })
                     AppStage.Activation -> ActivationFlow(
                         manager = manager,
-                        onActivated = { refresh(); stage = AppStage.Main },
+                        onActivated = { refresh(); stage = stageFor(licenseState) },
                         // Desde una renovación (ya había licencia) se puede volver sin cargar nada
-                        onCancel = if (licenseState != LicenseState.NotActivated) ({ stage = AppStage.Main }) else null,
+                        onCancel = if (licenseState != LicenseState.NotActivated) ({ stage = stageFor(licenseState) }) else null,
                     )
                     AppStage.ClockError -> ClockTamperedScreen(
                         state = licenseState as? LicenseState.ClockTampered,
                         onRetry = { refresh(); stage = stageFor(licenseState) },
                     )
-                    AppStage.Main -> AppNavigation(onLoadLicense = { stage = AppStage.Activation })
+                    AppStage.AdminSetup -> AdminSetupScreen(
+                        businessName = LicenseAccess(licenseState).license?.business,
+                        onCreate = { name, pin ->
+                            try {
+                                val id = users.createAdmin(name, pin)
+                                users.audit(id, "ADMIN_CREATED", name)
+                                // Entra directamente como administrador
+                                val admin = db.usersQueries.selectById(id).executeAsOne()
+                                val areas = users.salesAreasOf(admin)
+                                if (areas.size == 1) { startSession(admin, areas.single()); stage = AppStage.Main } else stage = AppStage.Login
+                                null
+                            } catch (e: UserException) {
+                                e.message
+                            }
+                        },
+                    )
+                    AppStage.Login -> LoginScreen(
+                        users = remember { users.loginList() },
+                        verify = { user, pin -> users.login(user.id, pin).also { if (it == null) users.audit(user.id, "LOGIN_FAILED") } },
+                        areasOf = users::salesAreasOf,
+                        onLoggedIn = { user, location -> startSession(user, location); stage = AppStage.Main },
+                    )
+                    AppStage.Main -> if (session != null) {
+                        AppNavigation(
+                            session = session,
+                            onLoadLicense = { stage = AppStage.Activation },
+                            onLogout = {
+                                users.audit(session.user.id, "LOGOUT")
+                                sessionUserId = null
+                                sessionLocationId = null
+                                stage = AppStage.Login
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -164,22 +231,34 @@ private fun ActivationFlow(manager: LicenseManager, onActivated: () -> Unit, onC
 }
 
 @Composable
-private fun AppNavigation(onLoadLicense: () -> Unit) {
+private fun AppNavigation(session: Session, onLoadLicense: () -> Unit, onLogout: () -> Unit) {
     val access = LocalLicenseAccess.current
-    var stack by rememberSaveable(stateSaver = BackStackSaver) { mutableStateOf(listOf<Screen>(Screen.Welcome)) }
+    // El administrador empieza en la bienvenida (elige módulo); el vendedor, directamente en Ventas
+    val root: Screen = if (session.isAdmin) Screen.Welcome else Screen.Venta
+    var stack by rememberSaveable(session.user.id, stateSaver = BackStackSaver) { mutableStateOf(listOf(root)) }
     var blockedModule by remember { mutableStateOf<LicenseModule?>(null) }
+    var deniedMessage by remember { mutableStateOf<String?>(null) }
     // Aviso de vencimiento próximo o de licencia vencida: una vez por sesión
-    var noticeShown by rememberSaveable { mutableStateOf(false) }
+    var noticeShown by rememberSaveable(session.user.id) { mutableStateOf(false) }
 
     fun push(screen: Screen) { stack = stack + screen }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
-    fun resetTo(screen: Screen) { stack = listOf(screen) }
 
-    /** Abre un módulo si la licencia lo incluye. Entre módulos no se apilan pantallas: "Bienvenida → módulo". */
+    /** Abre un módulo si la licencia lo incluye y el usuario tiene acceso. */
     fun openModule(module: LicenseModule, fromWelcome: Boolean) {
         if (!access.allows(module)) { blockedModule = module; return }
+        if (module == LicenseModule.Almacen && !session.isAdmin) {
+            deniedMessage = "El módulo Almacén es solo para el administrador."
+            return
+        }
         val target = if (module == LicenseModule.Venta) Screen.Venta else Screen.Almacen
+        // Entre módulos no se apilan pantallas: "Bienvenida → módulo"
         if (fromWelcome) push(target) else stack = listOf(Screen.Welcome, target)
+    }
+
+    fun openVentasFeature(feature: VentasFeature) {
+        if (session.can(feature.permission)) push(Screen.VentaFeature(feature))
+        else deniedMessage = "No tienes permiso para «${feature.title}». Pídeselo al administrador."
     }
 
     PlatformBackHandler(enabled = stack.size > 1) { pop() }
@@ -189,11 +268,13 @@ private fun AppNavigation(onLoadLicense: () -> Unit) {
             openModule(if (it == Module.Venta) LicenseModule.Venta else LicenseModule.Almacen, fromWelcome = true)
         })
         Screen.Venta -> VentasHomeScreen(
-            userName = "Admin",
-            onOpenFeature = { push(Screen.VentaFeature(it)) },
+            userName = session.firstName,
+            isAllowed = { session.can(it.permission) },
+            showAlmacen = session.isAdmin,
+            onOpenFeature = ::openVentasFeature,
             onOpenAlmacen = { openModule(LicenseModule.Almacen, fromWelcome = false) },
             onAbout = { push(Screen.About) },
-            onLogout = { resetTo(Screen.Welcome) },
+            onLogout = onLogout,
         )
         is Screen.VentaFeature -> when (screen.feature) {
             VentasFeature.Mostrador -> MostradorScreen(onBack = ::pop)
@@ -204,32 +285,40 @@ private fun AppNavigation(onLoadLicense: () -> Unit) {
                 onBack = ::pop,
             ) { VentasIconArt(screen.feature.icon, it) }
         }
-        Screen.Almacen -> AlmacenHomeScreen(
-            userName = "Admin",
-            onOpenVenta = { openModule(LicenseModule.Venta, fromWelcome = false) },
-            onOpenGroup = { push(Screen.Group(it)) },
-            onAbout = { push(Screen.About) },
-            onLogout = { resetTo(Screen.Welcome) },
-        )
-        Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop, onLoadLicense = onLoadLicense)
-        is Screen.Group -> AlmacenGroupScreen(
-            group = screen.group,
-            onBack = ::pop,
-            onOpenFeature = { push(Screen.Feature(screen.group, it)) },
-        )
-        is Screen.Feature -> PlaceholderScreen(
-            title = screen.feature.title,
-            accent = ColmadoColors.Orange,
-            message = "Pendiente de maquetar: ${screen.feature.title}.",
-            onBack = ::pop,
-        ) { AlmacenGroupIcon(screen.feature.icon, it) }
+        // Almacén y sus pantallas: solo el administrador (doble comprobación por si se restaura la pila)
+        Screen.Almacen, is Screen.Group, is Screen.Feature -> if (!session.isAdmin) {
+            LaunchedEffect(Unit) { stack = listOf(root) }
+        } else when (screen) {
+            Screen.Almacen -> AlmacenHomeScreen(
+                userName = session.firstName,
+                onOpenVenta = { openModule(LicenseModule.Venta, fromWelcome = false) },
+                onOpenGroup = { push(Screen.Group(it)) },
+                onAbout = { push(Screen.About) },
+                onLogout = onLogout,
+            )
+            is Screen.Group -> AlmacenGroupScreen(
+                group = screen.group,
+                onBack = ::pop,
+                onOpenFeature = { push(Screen.Feature(screen.group, it)) },
+            )
+            is Screen.Feature -> PlaceholderScreen(
+                title = screen.feature.title,
+                accent = ColmadoColors.Orange,
+                message = "Pendiente de maquetar: ${screen.feature.title}.",
+                onBack = ::pop,
+            ) { AlmacenGroupIcon(screen.feature.icon, it) }
+            else -> Unit
+        }
+        // Solo el administrador puede cargar o renovar la licencia
+        Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop, onLoadLicense = if (session.isAdmin) onLoadLicense else null)
     }
 
     blockedModule?.let { ModuleNotLicensedDialog(it, onDismiss = { blockedModule = null }) }
+    deniedMessage?.let { AccessDeniedDialog(it, onDismiss = { deniedMessage = null }) }
 
     val state = access.state
     val needsNotice = state is LicenseState.Expired || (state is LicenseState.Active && state.expiringSoon)
-    if (needsNotice && !noticeShown) {
+    if (session.isAdmin && needsNotice && !noticeShown) {
         LicenseNoticeDialog(
             state = state!!,
             onRenew = { noticeShown = true; onLoadLicense() },

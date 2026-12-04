@@ -58,6 +58,19 @@ class UserService(
         return if (PinHasher.hash(pin, user.pin_salt) == user.pin_hash) user else null
     }
 
+    /** Usuarios que aparecen en la pantalla de inicio de sesión. */
+    fun loginList(): List<App_user> = db.usersQueries.selectForLogin().executeAsList()
+
+    /** Áreas de venta del usuario: el administrador puede trabajar en todas. */
+    fun salesAreasOf(user: App_user): List<com.example.colmado.db.Location> =
+        if (user.role == UserRole.ADMIN.name) db.locationsQueries.selectByKind("SALES_AREA").executeAsList()
+        else db.usersQueries.locationsOf(user.id).executeAsList().filter { it.kind == "SALES_AREA" }
+
+    /** Deja constancia en la auditoría (inicios y cierres de sesión, etc.). */
+    fun audit(userId: String?, action: String, details: String? = null) {
+        db.auditQueries.insert(newId(), clock(), userId, action, "app_user", userId, details, deviceCode)
+    }
+
     fun changePin(userId: String, newPin: String) {
         validatePin(newPin)
         val salt = PinHasher.newSalt()

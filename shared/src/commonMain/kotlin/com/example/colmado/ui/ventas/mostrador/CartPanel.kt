@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.colmado.licensing.LocalLicenseAccess
+import com.example.colmado.session.LocalSession
+import com.example.colmado.data.SellerPermission
 import com.example.colmado.ui.components.CartIcon
 import com.example.colmado.ui.components.Chevron
 import com.example.colmado.ui.components.ClockIcon
@@ -217,7 +219,8 @@ private fun ChargeSection(vm: MostradorViewModel) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Descuento general (más adelante dependerá de los permisos del vendedor)
+        // Descuento general: solo para quien tenga el permiso (el administrador siempre)
+        if (LocalSession.current?.can(SellerPermission.APPLY_DISCOUNT) != false)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Descuento", color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(76.dp))
             listOf(0, 5, 10, 15).forEach { pct ->

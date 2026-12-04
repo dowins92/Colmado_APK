@@ -57,6 +57,8 @@ fun VentasHomeScreen(
     onOpenAlmacen: () -> Unit,
     onAbout: () -> Unit,
     onLogout: () -> Unit,
+    isAllowed: (VentasFeature) -> Boolean = { true },
+    showAlmacen: Boolean = true,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         Column(
@@ -69,6 +71,8 @@ fun VentasHomeScreen(
             VentasPanel(
                 onOpenFeature = onOpenFeature,
                 onOpenAlmacen = onOpenAlmacen,
+                isAllowed = isAllowed,
+                showAlmacen = showAlmacen,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
             )
             Spacer(Modifier.weight(1f).heightIn(min = 16.dp))
@@ -81,6 +85,8 @@ fun VentasHomeScreen(
 private fun VentasPanel(
     onOpenFeature: (VentasFeature) -> Unit,
     onOpenAlmacen: () -> Unit,
+    isAllowed: (VentasFeature) -> Boolean,
+    showAlmacen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(22.dp)
@@ -127,10 +133,12 @@ private fun VentasPanel(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            MostradorHero { onOpenFeature(VentasFeature.Mostrador) }
+            // Solo se muestra lo que el usuario puede usar (los vendedores, según sus permisos)
+            if (isAllowed(VentasFeature.Mostrador)) MostradorHero { onOpenFeature(VentasFeature.Mostrador) }
             val tiles: List<Pair<VentasIcon, Triple<String, String, () -> Unit>>> =
-                VentasFeature.entries.drop(1).map { f -> f.icon to Triple(f.title, f.description) { onOpenFeature(f) } } +
-                    (VentasIcon.Almacen to Triple("Almacén", "Ir al inventario", onOpenAlmacen))
+                VentasFeature.entries.drop(1).filter(isAllowed)
+                    .map { f -> f.icon to Triple(f.title, f.description) { onOpenFeature(f) } } +
+                    (if (showAlmacen) listOf(VentasIcon.Almacen to Triple("Almacén", "Ir al inventario", onOpenAlmacen)) else emptyList())
             tiles.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { (icon, info) ->
@@ -138,6 +146,8 @@ private fun VentasPanel(
                         val accent = if (icon == VentasIcon.Almacen) ColmadoColors.Orange else ColmadoColors.Blue
                         FeatureTile(icon, title, desc, accent, Modifier.weight(1f), action)
                     }
+                    // Filas incompletas: mantienen el mismo ancho de tarjeta
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
