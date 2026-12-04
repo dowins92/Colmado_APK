@@ -37,3 +37,5 @@ actual fun rememberLicenseStore(): LicenseStore {
 }
 
 actual fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+actual fun formatDateTime(epochMillis: Long): String = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(epochMillis))

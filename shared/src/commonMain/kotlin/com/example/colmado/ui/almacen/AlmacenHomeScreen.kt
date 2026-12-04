@@ -200,6 +200,8 @@ private fun AlmacenPanel(onOpenGroup: (AlmacenGroup) -> Unit) {
                     row.forEach { group ->
                         GroupTile(group, Modifier.weight(1f)) { onOpenGroup(group) }
                     }
+                    // Filas incompletas: mismo ancho de tarjeta
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

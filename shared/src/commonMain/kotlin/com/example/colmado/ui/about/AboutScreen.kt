@@ -42,7 +42,7 @@ import org.jetbrains.compose.resources.painterResource
 
 /** Información de la app y de la desarrolladora. */
 @Composable
-fun AboutScreen(version: String, onBack: () -> Unit, onLoadLicense: (() -> Unit)?) {
+fun AboutScreen(version: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         ModuleTopBar("Acerca de", ColmadoColors.Orange, onBack)
         Column(
@@ -85,7 +85,6 @@ fun AboutScreen(version: String, onBack: () -> Unit, onLoadLicense: (() -> Unit)
                     lineHeight = 21.sp,
                 )
             }
-            LicenseInfoCard(onLoadLicense)
             InfoCard {
                 CardTitle("Desarrollado por")
                 Image(
@@ -104,9 +103,9 @@ fun AboutScreen(version: String, onBack: () -> Unit, onLoadLicense: (() -> Unit)
     }
 }
 
-/** Datos de la licencia activa y acceso a la renovación. */
+/** Datos de la licencia activa y acceso a la renovación (se muestra en Administración → Licencia). */
 @Composable
-private fun LicenseInfoCard(onLoadLicense: (() -> Unit)?) {
+fun LicenseInfoCard(onLoadLicense: (() -> Unit)?) {
     val access = LocalLicenseAccess.current
     val license = access.license
     val deviceCode = rememberDeviceCode()

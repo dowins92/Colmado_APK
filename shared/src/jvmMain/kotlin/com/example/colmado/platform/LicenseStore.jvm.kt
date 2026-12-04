@@ -20,3 +20,6 @@ private class FileLicenseStore(private val dir: File = File(System.getProperty("
 actual fun rememberLicenseStore(): LicenseStore = remember { FileLicenseStore() }
 
 actual fun todayIso(): String = LocalDate.now().toString()
+
+actual fun formatDateTime(epochMillis: Long): String =
+    java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.US).format(java.util.Date(epochMillis))

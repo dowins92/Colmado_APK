@@ -71,6 +71,4 @@ enum class AlmacenGroup(
         listOf(AlmacenFeature.Proveedores, AlmacenFeature.OrdenesCompra)),
     Analisis("Análisis", "Reportes y alertas", AlmacenIcon.Chart,
         listOf(AlmacenFeature.Reportes, AlmacenFeature.Alertas)),
-    Administracion("Administración", "Ajustes del almacén", AlmacenIcon.Gear,
-        listOf(AlmacenFeature.Configuracion)),
 }

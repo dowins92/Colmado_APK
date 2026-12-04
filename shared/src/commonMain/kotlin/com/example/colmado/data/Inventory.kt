@@ -34,12 +34,20 @@ data class LineInput(
     val discountCents: Long = 0,
 )
 
+/**
+ * Un pago. [amountCents] y [surchargeCents] van en moneda base; si se paga en otra moneda,
+ * [currencyCode], [rateMicro] y [amountCurrencyCents] registran la conversión aplicada.
+ */
 data class PaymentInput(
     val method: PaymentMethod,
     val amountCents: Long,
     val receivedCents: Long? = null,
     val changeCents: Long? = null,
     val reference: String? = null,
+    val currencyCode: String? = null,
+    val rateMicro: Long? = null,
+    val amountCurrencyCents: Long? = null,
+    val surchargeCents: Long = 0,
 )
 
 data class DocumentInput(
@@ -84,13 +92,16 @@ class InventoryService(
                 val docId = newId()
                 val number = nextNumber(input.type)
                 val subtotal = input.lines.sumOf { lineTotal(it) }
+                // El recargo (p. ej. por transferencia) lo paga el cliente: forma parte del total
+                val surcharge = input.payments.sumOf { it.surchargeCents }
                 db.documentsQueries.insertDocument(
                     id = docId, type = input.type.name, number = number,
                     location_from_id = input.fromLocationId, location_to_id = input.toLocationId,
                     party_id = input.partyId, user_id = input.userId, cash_session_id = input.cashSessionId,
                     related_document_id = input.relatedDocumentId, reason = input.reason, notes = input.notes,
-                    subtotal_cents = subtotal, discount_cents = input.discountCents, total_cents = subtotal - input.discountCents,
-                    created_at = now, updated_at = now, origin_device = deviceCode,
+                    subtotal_cents = subtotal, discount_cents = input.discountCents,
+                    total_cents = subtotal - input.discountCents + surcharge,
+                    created_at = now, updated_at = now, origin_device = deviceCode, surcharge_cents = surcharge,
                 )
                 input.lines.forEachIndexed { index, line ->
                     val lineId = newId()
@@ -103,6 +114,7 @@ class InventoryService(
                 input.payments.forEach { p ->
                     db.documentsQueries.insertPayment(
                         newId(), docId, p.method.name, p.amountCents, p.receivedCents, p.changeCents, p.reference, now, deviceCode,
+                        p.currencyCode, p.rateMicro, p.amountCurrencyCents, p.surchargeCents,
                     )
                 }
                 db.documentsQueries.markConfirmed(now, docId)

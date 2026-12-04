@@ -1,0 +1,51 @@
+-- Compra de divisas en el Mostrador: el cliente entrega moneda extranjera y se le paga
+-- en efectivo de la caja (moneda base) con la tasa vigente. El efectivo pagado se resta
+-- de la recaudación y la divisa comprada entra en la caja.
+CREATE TABLE currency_purchase (
+    id TEXT NOT NULL PRIMARY KEY,
+    location_id TEXT NOT NULL REFERENCES location(id),
+    cash_session_id TEXT REFERENCES cash_session(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    currency_code TEXT NOT NULL REFERENCES currency(code),
+    amount_currency_cents INTEGER NOT NULL CHECK (amount_currency_cents > 0),
+    rate_micro INTEGER NOT NULL CHECK (rate_micro > 0),
+    base_cents INTEGER NOT NULL CHECK (base_cents > 0),
+    status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED')),
+    cancelled_at INTEGER,
+    cancelled_by TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX currency_purchase_location ON currency_purchase(location_id, created_at);
+CREATE INDEX currency_purchase_session ON currency_purchase(cash_session_id);
+CREATE INDEX currency_purchase_updated ON currency_purchase(updated_at);
+
+insert:
+INSERT INTO currency_purchase(id, location_id, cash_session_id, user_id, currency_code, amount_currency_cents,
+                              rate_micro, base_cents, status, cancelled_at, cancelled_by, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, NULL, ?, ?, ?);
+
+selectById:
+SELECT * FROM currency_purchase WHERE id = ?;
+
+recentAt:
+SELECT * FROM currency_purchase WHERE location_id = ? ORDER BY created_at DESC LIMIT ?;
+
+-- Divisas compradas y efectivo pagado en un área entre dos instantes, por moneda
+totalsAt:
+SELECT currency_code,
+       SUM(amount_currency_cents) AS amount_currency_cents,
+       SUM(base_cents) AS base_cents,
+       COUNT(*) AS purchases
+FROM currency_purchase
+WHERE location_id = :locationId AND status = 'CONFIRMED' AND created_at >= :fromMillis AND created_at < :toMillis
+GROUP BY currency_code
+ORDER BY currency_code;
+
+-- Efectivo (moneda base) que salió de la caja en compras de divisas durante un turno
+cashPaidOutOf:
+SELECT COALESCE(SUM(base_cents), 0) AS total
+FROM currency_purchase
+WHERE cash_session_id = ? AND status = 'CONFIRMED';

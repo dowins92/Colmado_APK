@@ -60,6 +60,10 @@ import com.example.colmado.PlatformBackHandler
 import com.example.colmado.licensing.LicenseAccess
 import com.example.colmado.session.LocalSession
 import com.example.colmado.licensing.LocalLicenseAccess
+import com.example.colmado.data.CurrencyPurchaseService
+import com.example.colmado.data.SellerPermission
+import com.example.colmado.ui.components.AdminIcon
+import com.example.colmado.ui.components.AdminIconArt
 import com.example.colmado.ui.components.BarcodeIcon
 import com.example.colmado.ui.components.CartIcon
 import com.example.colmado.ui.components.Chevron
@@ -69,11 +73,21 @@ import com.example.colmado.ui.components.SearchIcon
 import com.example.colmado.ui.theme.ColmadoColors
 import kotlinx.coroutines.delay
 
+/** Lo que necesita el Mostrador para comprar divisas: servicio, área de la caja y moneda base. */
+class CurrencyPurchaseContext(val service: CurrencyPurchaseService, val locationId: String, val baseCode: String)
+
 /** Punto de venta: catálogo, carrito y cobro en una sola pantalla. */
 @Composable
-fun MostradorScreen(onBack: () -> Unit, vm: MostradorViewModel = viewModel { MostradorViewModel() }) {
+fun MostradorScreen(
+    onBack: () -> Unit,
+    purchases: CurrencyPurchaseContext? = null,
+    vm: MostradorViewModel = viewModel { MostradorViewModel() },
+) {
     var cartOpen by rememberSaveable { mutableStateOf(false) }
     var showSuspended by remember { mutableStateOf(false) }
+    var showBuyCurrency by remember { mutableStateOf(false) }
+    val session = LocalSession.current
+    val canBuyCurrency = purchases != null && session?.can(SellerPermission.BUY_CURRENCY) == true
 
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         val wide = maxWidth >= 840.dp
@@ -86,6 +100,7 @@ fun MostradorScreen(onBack: () -> Unit, vm: MostradorViewModel = viewModel { Mos
                 suspendedCount = vm.suspended.size,
                 onBack = onBack,
                 onOpenSuspended = { showSuspended = true },
+                onBuyCurrency = if (canBuyCurrency) ({ showBuyCurrency = true }) else null,
             )
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
@@ -153,6 +168,16 @@ fun MostradorScreen(onBack: () -> Unit, vm: MostradorViewModel = viewModel { Mos
             onDismiss = { showSuspended = false },
         )
     }
+    if (showBuyCurrency && purchases != null && session != null) {
+        BuyCurrencyDialog(
+            service = purchases.service,
+            userId = session.user.id,
+            locationId = purchases.locationId,
+            baseCode = purchases.baseCode,
+            readOnly = LocalLicenseAccess.current.readOnly,
+            onDismiss = { showBuyCurrency = false },
+        )
+    }
     vm.lastSale?.let { sale ->
         SaleCompletedDialog(
             sale = sale,
@@ -168,6 +193,7 @@ private fun MostradorTopBar(
     suspendedCount: Int,
     onBack: () -> Unit,
     onOpenSuspended: () -> Unit,
+    onBuyCurrency: (() -> Unit)?,
 ) {
     Column {
         Row(
@@ -200,6 +226,21 @@ private fun MostradorTopBar(
                 ) {
                     ClockIcon(Modifier.size(16.dp))
                     Text("En espera · $suspendedCount", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (onBuyCurrency != null) {
+                Row(
+                    Modifier
+                        .padding(end = 6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .clickable(onClick = onBuyCurrency)
+                        .padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AdminIconArt(AdminIcon.Currency, Modifier.size(24.dp))
+                    Text("Divisas", color = ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

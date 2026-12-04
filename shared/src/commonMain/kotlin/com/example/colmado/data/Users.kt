@@ -11,16 +11,16 @@ expect object PinHasher {
 
 enum class UserRole { ADMIN, SELLER }
 
-/** Permisos que el administrador puede dar a cada vendedor dentro de Ventas. */
+/**
+ * Acciones del Mostrador que el administrador puede dar a cada vendedor.
+ * Vender siempre está permitido; el resto de Ventas (historial, devoluciones,
+ * clientes, cierres, reportes) es solo del administrador.
+ */
 enum class SellerPermission(val label: String) {
-    SELL("Vender en el mostrador"),
     APPLY_DISCOUNT("Aplicar descuentos"),
-    RETURNS("Registrar devoluciones"),
-    SALES_HISTORY("Ver ventas realizadas"),
-    CUSTOMERS("Gestionar clientes"),
-    CASH_CLOSE("Abrir y cerrar caja"),
-    REPORTS("Ver reportes de ventas"),
-    CANCEL_SALE("Anular ventas"),
+    SUSPEND_SALE("Poner ventas en espera"),
+    FOREIGN_CURRENCY("Cobrar en otras monedas"),
+    BUY_CURRENCY("Comprar divisas (USD, EUR…)"),
 }
 
 class UserException(message: String) : Exception(message)
@@ -42,7 +42,7 @@ class UserService(
     fun createSeller(
         name: String,
         pin: String,
-        permissions: Set<SellerPermission> = setOf(SellerPermission.SELL),
+        permissions: Set<SellerPermission> = setOf(SellerPermission.SUSPEND_SALE),
         locationIds: Set<String> = emptySet(),
     ): String = db.transactionWithResult {
         val id = createUser(name, pin, UserRole.SELLER)
@@ -69,6 +69,70 @@ class UserService(
     /** Deja constancia en la auditoría (inicios y cierres de sesión, etc.). */
     fun audit(userId: String?, action: String, details: String? = null) {
         db.auditQueries.insert(newId(), clock(), userId, action, "app_user", userId, details, deviceCode)
+    }
+
+    // ---- Gestión de vendedores (solo el administrador) ----
+
+    fun sellers(): List<App_user> = db.usersQueries.selectSellers().executeAsList()
+
+    fun rename(userId: String, name: String, adminId: String): String? {
+        if (name.isBlank()) return "El nombre es obligatorio"
+        db.usersQueries.updateName(name.trim(), clock(), userId)
+        audit(adminId, "USER_RENAMED", name.trim(), entityId = userId)
+        return null
+    }
+
+    /** Deja los permisos del vendedor exactamente como [permissions]. */
+    fun setPermissions(sellerId: String, permissions: Set<SellerPermission>, adminId: String) = db.transaction {
+        val current = db.usersQueries.permissionsOf(sellerId).executeAsList().toSet()
+        val wanted = permissions.map { it.name }.toSet()
+        (current - wanted).forEach { db.usersQueries.revokePermission(sellerId, it) }
+        (wanted - current).forEach { db.usersQueries.grantPermission(sellerId, it) }
+        audit(adminId, "PERMISSIONS_CHANGED", wanted.sorted().joinToString(","), entityId = sellerId)
+    }
+
+    fun setLocations(sellerId: String, locationIds: Set<String>, adminId: String) = db.transaction {
+        val current = db.usersQueries.locationsOf(sellerId).executeAsList().map { it.id }.toSet()
+        (current - locationIds).forEach { db.usersQueries.unassignLocation(sellerId, it) }
+        (locationIds - current).forEach { db.usersQueries.assignLocation(sellerId, it) }
+        audit(adminId, "AREAS_CHANGED", locationIds.size.toString(), entityId = sellerId)
+    }
+
+    /** El administrador asigna un PIN nuevo a un vendedor que lo olvidó. */
+    fun resetPin(sellerId: String, newPin: String, adminId: String): String? = try {
+        changePin(sellerId, newPin)
+        audit(adminId, "PIN_RESET", null, entityId = sellerId)
+        null
+    } catch (e: UserException) {
+        e.message
+    }
+
+    /** Desactivar no borra nada: el vendedor no puede entrar, pero su historial se conserva. */
+    fun setActive(sellerId: String, active: Boolean, adminId: String) {
+        db.usersQueries.setActive(if (active) 1 else 0, clock(), sellerId)
+        audit(adminId, if (active) "USER_ENABLED" else "USER_DISABLED", null, entityId = sellerId)
+    }
+
+    /** Todos los vendedores (también los desactivados) para la pantalla de gestión. */
+    fun permissionNamesOf(userId: String): Set<SellerPermission> =
+        db.usersQueries.permissionsOf(userId).executeAsList().mapNotNull { p -> SellerPermission.entries.firstOrNull { it.name == p } }.toSet()
+
+    fun locationIdsOf(userId: String): Set<String> = db.usersQueries.locationsOf(userId).executeAsList().map { it.id }.toSet()
+
+    private fun audit(userId: String?, action: String, details: String?, entityId: String?) {
+        db.auditQueries.insert(newId(), clock(), userId, action, "app_user", entityId, details, deviceCode)
+    }
+
+    /** Cambio de PIN por el propio usuario: exige el PIN actual. Devuelve un error o null. */
+    fun changeOwnPin(userId: String, currentPin: String, newPin: String): String? {
+        if (login(userId, currentPin) == null) return "El PIN actual no es correcto"
+        return try {
+            changePin(userId, newPin)
+            audit(userId, "PIN_CHANGED")
+            null
+        } catch (e: UserException) {
+            e.message
+        }
     }
 
     fun changePin(userId: String, newPin: String) {
@@ -113,6 +177,10 @@ object DatabaseSeeder {
         }
         if (db.locationsQueries.selectByKind("SALES_AREA").executeAsList().isEmpty()) {
             db.locationsQueries.insert(newId(), "Área de venta 1", "SALES_AREA", now, now, deviceCode)
+        }
+        // Moneda base inicial: el administrador puede cambiar su nombre y símbolo y añadir otras
+        if (db.currenciesQueries.selectBase().executeAsOneOrNull() == null) {
+            db.currenciesQueries.insertCurrency("CUP", "Peso cubano", "$", 1, now, now, deviceCode)
         }
     }
 }

@@ -71,7 +71,7 @@ class DatabaseTest {
 
     @Test
     fun inicioDeSesionConPin() {
-        val seller = users.createSeller("Luis", "5678", setOf(SellerPermission.SELL, SellerPermission.APPLY_DISCOUNT), setOf(area1))
+        val seller = users.createSeller("Luis", "5678", setOf(SellerPermission.SUSPEND_SALE, SellerPermission.APPLY_DISCOUNT), setOf(area1))
         assertNotNull(users.login(seller, "5678"))
         assertNull(users.login(seller, "0000"))
         assertNull(users.login(admin, "5678"))
@@ -80,7 +80,7 @@ class DatabaseTest {
         assertTrue("5678" !in stored.pin_hash)
         // Permisos y áreas del vendedor; el administrador los tiene todos
         val sellerUser = users.login(seller, "5678")!!
-        assertEquals(setOf(SellerPermission.SELL, SellerPermission.APPLY_DISCOUNT), users.permissionsOf(sellerUser))
+        assertEquals(setOf(SellerPermission.SUSPEND_SALE, SellerPermission.APPLY_DISCOUNT), users.permissionsOf(sellerUser))
         assertEquals(SellerPermission.entries.toSet(), users.permissionsOf(users.login(admin, "1234")!!))
         assertEquals(listOf(area1), db.usersQueries.locationsOf(seller).executeAsList().map { it.id })
     }

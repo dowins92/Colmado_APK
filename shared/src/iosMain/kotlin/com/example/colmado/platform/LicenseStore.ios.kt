@@ -8,3 +8,5 @@ import androidx.compose.runtime.remember
 actual fun rememberLicenseStore(): LicenseStore = remember { InMemoryLicenseStore() }
 
 actual fun todayIso(): String = "1970-01-01"
+
+actual fun formatDateTime(epochMillis: Long): String = epochMillis.toString()

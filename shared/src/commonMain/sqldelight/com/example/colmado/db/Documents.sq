@@ -49,7 +49,9 @@ CREATE TABLE document (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
-    origin_device TEXT NOT NULL
+    origin_device TEXT NOT NULL,
+    -- v2: recargo total cobrado al cliente (p. ej. por pagar con transferencia); ya incluido en total_cents
+    surcharge_cents INTEGER NOT NULL DEFAULT 0
 );
 
 -- Numeración única por tipo y dispositivo (al sincronizar, varios dispositivos numeran en paralelo)
@@ -83,7 +85,13 @@ CREATE TABLE payment (
     change_cents INTEGER,    -- cambio devuelto
     reference TEXT,          -- n.º de transferencia o voucher
     created_at INTEGER NOT NULL,
-    origin_device TEXT NOT NULL
+    origin_device TEXT NOT NULL,
+    -- v2: moneda del pago (NULL = moneda base), tasa aplicada e importe en esa moneda
+    currency_code TEXT REFERENCES currency(code),
+    rate_micro INTEGER,
+    amount_currency_cents INTEGER,
+    -- v2: recargo por pago con transferencia (lo paga el cliente), en moneda base
+    surcharge_cents INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX payment_document ON payment(document_id);
@@ -113,8 +121,9 @@ SELECT last_number FROM document_sequence WHERE type = ?;
 insertDocument:
 INSERT INTO document(id, type, number, status, location_from_id, location_to_id, party_id, user_id, cash_session_id,
                      related_document_id, reason, notes, subtotal_cents, discount_cents, total_cents,
-                     confirmed_at, cancelled_at, cancelled_by, cancel_reason, created_at, updated_at, deleted_at, origin_device)
-VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?);
+                     confirmed_at, cancelled_at, cancelled_by, cancel_reason, created_at, updated_at, deleted_at, origin_device,
+                     surcharge_cents)
+VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, ?, ?);
 
 insertLine:
 INSERT INTO document_line(id, document_id, line_no, product_id, qty_milli, unit_price_cents, unit_cost_cents,
@@ -122,8 +131,9 @@ INSERT INTO document_line(id, document_id, line_no, product_id, qty_milli, unit_
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertPayment:
-INSERT INTO payment(id, document_id, method, amount_cents, received_cents, change_cents, reference, created_at, origin_device)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO payment(id, document_id, method, amount_cents, received_cents, change_cents, reference, created_at, origin_device,
+                    currency_code, rate_micro, amount_currency_cents, surcharge_cents)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 markConfirmed:
 UPDATE document SET status = 'CONFIRMED', confirmed_at = :now, updated_at = :now WHERE id = :id AND status = 'DRAFT';

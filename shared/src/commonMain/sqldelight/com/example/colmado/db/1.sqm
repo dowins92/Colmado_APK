@@ -1,0 +1,36 @@
+-- Migración 1 → 2: monedas y tasas de cambio; moneda y recargo en los pagos.
+
+CREATE TABLE currency (
+    code TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    is_base INTEGER NOT NULL DEFAULT 0 CHECK (is_base IN (0, 1)),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX currency_single_base ON currency(is_base) WHERE is_base = 1;
+
+CREATE TABLE exchange_rate (
+    id TEXT NOT NULL PRIMARY KEY,
+    currency_code TEXT NOT NULL REFERENCES currency(code),
+    rate_micro INTEGER NOT NULL CHECK (rate_micro > 0),
+    user_id TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX exchange_rate_current ON exchange_rate(currency_code, created_at);
+
+CREATE TRIGGER exchange_rate_no_update BEFORE UPDATE ON exchange_rate
+BEGIN
+    SELECT RAISE(ABORT, 'El historial de tasas no se puede modificar');
+END;
+
+ALTER TABLE payment ADD COLUMN currency_code TEXT REFERENCES currency(code);
+ALTER TABLE payment ADD COLUMN rate_micro INTEGER;
+ALTER TABLE payment ADD COLUMN amount_currency_cents INTEGER;
+ALTER TABLE payment ADD COLUMN surcharge_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE document ADD COLUMN surcharge_cents INTEGER NOT NULL DEFAULT 0;

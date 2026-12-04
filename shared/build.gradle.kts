@@ -58,6 +58,7 @@ kotlin {
             implementation(libs.compose.uiTooling)
             implementation(libs.androidx.activity.compose)
             implementation(libs.sqldelight.android)
+            implementation(libs.androidx.biometric)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -100,6 +101,8 @@ sqldelight {
         create("ColmadoDatabase") {
             packageName.set("com.example.colmado.db")
             schemaOutputDirectory.set(file("src/commonMain/sqldelight/databases"))
+            // Comprueba que cada migración (.sqm) aplicada al esquema anterior da el esquema actual
+            verifyMigrations.set(true)
         }
     }
 }

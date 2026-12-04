@@ -42,6 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.colmado.db.App_user
 import com.example.colmado.db.Location
+import com.example.colmado.platform.BiometricAuth
+import com.example.colmado.platform.BiometricResult
+import com.example.colmado.platform.NoBiometrics
+import com.example.colmado.ui.account.FingerprintIcon
 import com.example.colmado.ui.components.Chevron
 import com.example.colmado.ui.components.SpeedCart
 import com.example.colmado.ui.theme.ColmadoColors
@@ -60,6 +64,7 @@ fun LoginScreen(
     verify: (App_user, String) -> App_user?,
     areasOf: (App_user) -> List<Location>,
     onLoggedIn: (App_user, Location?) -> Unit,
+    biometric: BiometricAuth = NoBiometrics,
 ) {
     // Si solo existe el administrador, se va directo al PIN
     var selectedId by rememberSaveable { mutableStateOf(users.singleOrNull()?.id) }
@@ -89,6 +94,7 @@ fun LoginScreen(
                             else authenticated = ok
                         },
                         onChangeUser = { selectedId = null },
+                        biometric = biometric,
                     )
                 }
                 else -> {
@@ -131,6 +137,7 @@ private fun PinEntry(
     verify: (App_user, String) -> App_user?,
     onSuccess: (App_user) -> Unit,
     onChangeUser: () -> Unit,
+    biometric: BiometricAuth,
 ) {
     var pin by remember(user.id) { mutableStateOf("") }
     var errorKey by remember(user.id) { mutableIntStateOf(0) }
@@ -146,6 +153,24 @@ private fun PinEntry(
         }
         if (failures >= MAX_ATTEMPTS) { failures = 0; message = null }
     }
+
+    // Huella: solo si este usuario (el administrador) la activó en este dispositivo
+    var biometricOn by remember(user.id) { mutableStateOf(user.role == "ADMIN" && biometric.enabledUserId() == user.id) }
+    fun askFingerprint() {
+        biometric.authenticate { result ->
+            when (result) {
+                is BiometricResult.Success -> if (result.userId == user.id) onSuccess(user) else message = "La huella no corresponde a este usuario."
+                BiometricResult.Invalidated -> {
+                    biometricOn = false
+                    message = "Se registró una huella nueva en el móvil. Entra con tu PIN y vuelve a activar la huella."
+                }
+                is BiometricResult.Error -> message = result.message
+                BiometricResult.Cancelled -> Unit // sigue con el PIN
+            }
+        }
+    }
+    // Se pide la huella nada más llegar, una sola vez
+    LaunchedEffect(user.id) { if (biometricOn) askFingerprint() }
 
     fun submit() {
         val ok = verify(user, pin)
@@ -182,6 +207,16 @@ private fun PinEntry(
             onConfirm = ::submit,
             confirmEnabled = lockedSeconds == 0 && pin.length >= 4,
         )
+        if (biometricOn) {
+            Row(
+                Modifier.clip(RoundedCornerShape(14.dp)).background(ColmadoColors.Blue.copy(alpha = 0.1f))
+                    .clickable(onClick = ::askFingerprint).padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FingerprintIcon(Modifier.size(26.dp), ColmadoColors.Blue)
+                Text("Entrar con huella", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+            }
+        }
         if (canChangeUser) {
             Text(
                 "Cambiar de usuario",

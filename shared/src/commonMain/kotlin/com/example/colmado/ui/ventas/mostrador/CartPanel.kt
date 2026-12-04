@@ -79,7 +79,8 @@ fun CartPanel(vm: MostradorViewModel, modifier: Modifier = Modifier, onClose: ((
                 )
             }
             if (vm.cart.isNotEmpty()) {
-                SmallAction("En espera", ColmadoColors.Orange) { vm.suspendSale(); onClose?.invoke() }
+                if (LocalSession.current?.can(SellerPermission.SUSPEND_SALE) != false)
+                    SmallAction("En espera", ColmadoColors.Orange) { vm.suspendSale(); onClose?.invoke() }
                 SmallAction("Vaciar", Danger) { vm.clearCart() }
             }
             if (onClose != null) {

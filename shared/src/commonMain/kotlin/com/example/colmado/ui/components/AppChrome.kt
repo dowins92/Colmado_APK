@@ -106,7 +106,12 @@ fun CompactBrandHeader(userName: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun UserBadge(userName: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // Abre el menú de usuario (Mi cuenta) si la app lo provee
+    val openMenu = com.example.colmado.ui.account.LocalOpenUserMenu.current
+    Column(
+        Modifier.clip(RoundedCornerShape(14.dp)).then(if (openMenu != null) Modifier.clickable(onClick = openMenu) else Modifier).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             Modifier.size(46.dp).clip(CircleShape).background(ColmadoColors.Blue),
             contentAlignment = Alignment.Center,

@@ -39,6 +39,26 @@ import com.example.colmado.data.UserService
 import com.example.colmado.data.rememberDatabase
 import com.example.colmado.db.App_user
 import com.example.colmado.db.Location
+import com.example.colmado.platform.BiometricAuth
+import com.example.colmado.platform.BiometricResult
+import com.example.colmado.platform.rememberBiometricAuth
+import com.example.colmado.ui.account.AccountActions
+import com.example.colmado.ui.account.AccountDialog
+import com.example.colmado.ui.account.LocalOpenUserMenu
+import com.example.colmado.ui.admin.AdminHomeScreen
+import com.example.colmado.ui.admin.AdminSection
+import com.example.colmado.ui.admin.AuditScreen
+import com.example.colmado.ui.admin.CurrenciesScreen
+import com.example.colmado.ui.admin.LicenseAdminScreen
+import com.example.colmado.ui.admin.LocationsScreen
+import com.example.colmado.ui.admin.TaxesScreen
+import com.example.colmado.ui.admin.UsersAdminScreen
+import com.example.colmado.ui.components.AdminIcon
+import com.example.colmado.ui.components.AdminIconArt
+import com.example.colmado.data.BusinessSettings
+import com.example.colmado.data.CurrencyPurchaseService
+import com.example.colmado.data.CurrencyService
+import com.example.colmado.data.LocationService
 import com.example.colmado.ui.almacen.AlmacenFeature
 import com.example.colmado.ui.almacen.AlmacenGroup
 import com.example.colmado.ui.almacen.AlmacenGroupScreen
@@ -51,6 +71,7 @@ import com.example.colmado.ui.theme.ColmadoColors
 import com.example.colmado.ui.theme.ColmadoTheme
 import com.example.colmado.ui.ventas.VentasFeature
 import com.example.colmado.ui.ventas.VentasHomeScreen
+import com.example.colmado.ui.ventas.mostrador.CurrencyPurchaseContext
 import com.example.colmado.ui.ventas.mostrador.MostradorScreen
 import com.example.colmado.ui.welcome.Module
 import com.example.colmado.ui.welcome.WelcomeScreen
@@ -66,6 +87,8 @@ sealed interface Screen {
     data object Venta : Screen { override val route = "venta" }
     data object Almacen : Screen { override val route = "almacen" }
     data object About : Screen { override val route = "about" }
+    data object Admin : Screen { override val route = "admin" }
+    data class AdminPage(val section: AdminSection) : Screen { override val route = "admin/${section.name}" }
     data class VentaFeature(val feature: VentasFeature) : Screen { override val route = "venta/${feature.name}" }
     data class Group(val group: AlmacenGroup) : Screen { override val route = "group/${group.name}" }
     data class Feature(val group: AlmacenGroup, val feature: AlmacenFeature) : Screen {
@@ -79,6 +102,7 @@ sealed interface Screen {
                 "venta" -> if (parts.size > 1) VentaFeature(VentasFeature.valueOf(parts[1])) else Venta
                 "almacen" -> Almacen
                 "about" -> About
+                "admin" -> if (parts.size > 1) AdminPage(AdminSection.valueOf(parts[1])) else Admin
                 "group" -> Group(AlmacenGroup.valueOf(parts[1]))
                 "feature" -> Feature(AlmacenGroup.valueOf(parts[1]), AlmacenFeature.valueOf(parts[2]))
                 else -> Welcome
@@ -103,6 +127,7 @@ fun App() {
         val db = rememberDatabase()
         remember { DatabaseSeeder.ensureDefaults(db, deviceCode) }
         val users = remember { UserService(db, deviceCode) }
+        val biometric = rememberBiometricAuth()
         val manager = remember { LicenseManager(store, deviceCode, ::todayIso) }
         var licenseState by remember { mutableStateOf(manager.evaluate()) }
         fun refresh() { licenseState = manager.evaluate() }
@@ -174,10 +199,17 @@ fun App() {
                         verify = { user, pin -> users.login(user.id, pin).also { if (it == null) users.audit(user.id, "LOGIN_FAILED") } },
                         areasOf = users::salesAreasOf,
                         onLoggedIn = { user, location -> startSession(user, location); stage = AppStage.Main },
+                        biometric = biometric,
                     )
                     AppStage.Main -> if (session != null) {
                         AppNavigation(
                             session = session,
+                            users = users,
+                            biometric = biometric,
+                            onChangeArea = { area ->
+                                users.audit(session.user.id, "AREA_CHANGED", area.name)
+                                sessionLocationId = area.id
+                            },
                             onLoadLicense = { stage = AppStage.Activation },
                             onLogout = {
                                 users.audit(session.user.id, "LOGOUT")
@@ -231,7 +263,67 @@ private fun ActivationFlow(manager: LicenseManager, onActivated: () -> Unit, onC
 }
 
 @Composable
-private fun AppNavigation(session: Session, onLoadLicense: () -> Unit, onLogout: () -> Unit) {
+private fun AppNavigation(
+    session: Session,
+    users: UserService,
+    biometric: BiometricAuth,
+    onChangeArea: (Location) -> Unit,
+    onLoadLicense: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    var showAccount by remember { mutableStateOf(false) }
+    CompositionLocalProvider(LocalOpenUserMenu provides { showAccount = true }) {
+        AppScreens(session, users, onLoadLicense, onLogout)
+    }
+    if (showAccount) {
+        // La huella solo existe para el administrador
+        var biometricEnabled by remember { mutableStateOf(biometric.enabledUserId() == session.user.id) }
+        AccountDialog(
+            session = session,
+            actions = AccountActions(
+                biometricAvailable = session.isAdmin && biometric.available,
+                biometricEnabled = session.isAdmin && biometricEnabled,
+                salesAreas = remember(session.user.id) { users.salesAreasOf(session.user) },
+                onEnableBiometric = { pin, done ->
+                    when {
+                        !session.isAdmin -> done("La huella solo está disponible para el administrador")
+                        users.login(session.user.id, pin) == null -> done("El PIN no es correcto")
+                        else -> biometric.enable(session.user.id) { result ->
+                            when (result) {
+                                is BiometricResult.Success -> {
+                                    users.audit(session.user.id, "BIOMETRIC_ENABLED")
+                                    biometricEnabled = true
+                                    done(null)
+                                }
+                                BiometricResult.Cancelled -> done("Activación cancelada")
+                                is BiometricResult.Error -> done(result.message)
+                                BiometricResult.Invalidated -> done("Vuelve a intentarlo")
+                            }
+                        }
+                    }
+                },
+                onDisableBiometric = {
+                    biometric.disable()
+                    users.audit(session.user.id, "BIOMETRIC_DISABLED")
+                    biometricEnabled = false
+                },
+                onChangePin = { current, new -> users.changeOwnPin(session.user.id, current, new) },
+                onChangeArea = onChangeArea,
+                onLogout = { showAccount = false; onLogout() },
+            ),
+            onDismiss = { showAccount = false },
+        )
+    }
+}
+
+@Composable
+private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -> Unit, onLogout: () -> Unit) {
+    val db = rememberDatabase()
+    val deviceCode = rememberDeviceCode()
+    val currencies = remember { CurrencyService(db, deviceCode) }
+    val settings = remember { BusinessSettings(db, deviceCode) }
+    val locations = remember { LocationService(db, deviceCode) }
+    val purchases = remember { CurrencyPurchaseService(db, currencies, deviceCode) }
     val access = LocalLicenseAccess.current
     // El administrador empieza en la bienvenida (elige módulo); el vendedor, directamente en Ventas
     val root: Screen = if (session.isAdmin) Screen.Welcome else Screen.Venta
@@ -257,19 +349,23 @@ private fun AppNavigation(session: Session, onLoadLicense: () -> Unit, onLogout:
     }
 
     fun openVentasFeature(feature: VentasFeature) {
-        if (session.can(feature.permission)) push(Screen.VentaFeature(feature))
-        else deniedMessage = "No tienes permiso para «${feature.title}». Pídeselo al administrador."
+        if (session.isAdmin || !feature.adminOnly) push(Screen.VentaFeature(feature))
+        else deniedMessage = "«${feature.title}» es solo para el administrador."
     }
 
     PlatformBackHandler(enabled = stack.size > 1) { pop() }
 
     when (val screen = stack.last()) {
-        Screen.Welcome -> WelcomeScreen(onModuleSelected = {
+        Screen.Welcome -> WelcomeScreen(showAdmin = session.isAdmin, onModuleSelected = {
+            if (it == Module.Administracion) {
+                if (session.isAdmin) push(Screen.Admin) else deniedMessage = "Administración es solo para el administrador."
+                return@WelcomeScreen
+            }
             openModule(if (it == Module.Venta) LicenseModule.Venta else LicenseModule.Almacen, fromWelcome = true)
         })
         Screen.Venta -> VentasHomeScreen(
             userName = session.firstName,
-            isAllowed = { session.can(it.permission) },
+            isAllowed = { session.isAdmin || !it.adminOnly },
             showAlmacen = session.isAdmin,
             onOpenFeature = ::openVentasFeature,
             onOpenAlmacen = { openModule(LicenseModule.Almacen, fromWelcome = false) },
@@ -277,7 +373,14 @@ private fun AppNavigation(session: Session, onLoadLicense: () -> Unit, onLogout:
             onLogout = onLogout,
         )
         is Screen.VentaFeature -> when (screen.feature) {
-            VentasFeature.Mostrador -> MostradorScreen(onBack = ::pop)
+            VentasFeature.Mostrador -> {
+                // El vendedor trabaja en el área que eligió; el administrador, en la primera área de venta
+                val purchaseContext = remember(session.location?.id) {
+                    val areaId = session.location?.id ?: locations.all().firstOrNull { it.kind == "SALES_AREA" }?.id
+                    areaId?.let { CurrencyPurchaseContext(purchases, it, currencies.base()?.code ?: "") }
+                }
+                MostradorScreen(onBack = ::pop, purchases = purchaseContext)
+            }
             else -> PlaceholderScreen(
                 title = screen.feature.title,
                 accent = ColmadoColors.Blue,
@@ -309,8 +412,33 @@ private fun AppNavigation(session: Session, onLoadLicense: () -> Unit, onLogout:
             ) { AlmacenGroupIcon(screen.feature.icon, it) }
             else -> Unit
         }
-        // Solo el administrador puede cargar o renovar la licencia
-        Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop, onLoadLicense = if (session.isAdmin) onLoadLicense else null)
+        Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop)
+        // Administración: solo el administrador (doble comprobación por si se restaura la pila)
+        Screen.Admin, is Screen.AdminPage -> if (!session.isAdmin) {
+            LaunchedEffect(Unit) { stack = listOf(root) }
+        } else if (screen is Screen.AdminPage) {
+            when (screen.section) {
+                AdminSection.Users -> UsersAdminScreen(session, users, remember { users.salesAreasOf(session.user) }, onBack = ::pop)
+                AdminSection.Currencies -> CurrenciesScreen(session, currencies, onBack = ::pop)
+                AdminSection.Taxes -> TaxesScreen(session, settings, onBack = ::pop)
+                AdminSection.Locations -> LocationsScreen(session, locations, onBack = ::pop)
+                AdminSection.License -> LicenseAdminScreen(onLoadLicense = onLoadLicense, onBack = ::pop)
+                AdminSection.Audit -> AuditScreen(db, onBack = ::pop)
+                AdminSection.WarehouseConfig -> PlaceholderScreen(
+                    title = AdminSection.WarehouseConfig.title,
+                    accent = ColmadoColors.Navy,
+                    message = "Pendiente de maquetar: tipos de movimiento, motivos de ajuste y permisos del almacén.",
+                    onBack = ::pop,
+                ) { AdminIconArt(AdminIcon.WarehouseConfig, it) }
+            }
+        } else {
+            AdminHomeScreen(
+                userName = session.firstName,
+                onOpen = { push(Screen.AdminPage(it)) },
+                onAbout = { push(Screen.About) },
+                onLogout = onLogout,
+            )
+        }
     }
 
     blockedModule?.let { ModuleNotLicensedDialog(it, onDismiss = { blockedModule = null }) }

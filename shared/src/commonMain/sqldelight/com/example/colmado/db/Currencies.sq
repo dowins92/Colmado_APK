@@ -1,0 +1,62 @@
+-- Monedas: los precios se fijan en la moneda base; el cliente puede pagar en cualquier moneda
+-- activa, convirtiendo con la tasa vigente.
+CREATE TABLE currency (
+    code TEXT NOT NULL PRIMARY KEY,        -- "CUP", "USD"…
+    name TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    is_base INTEGER NOT NULL DEFAULT 0 CHECK (is_base IN (0, 1)),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+-- Una sola moneda base
+CREATE UNIQUE INDEX currency_single_base ON currency(is_base) WHERE is_base = 1;
+
+-- Historial de tasas: cuántas unidades de moneda base vale 1 unidad de la moneda,
+-- en millonésimas (1 USD = 320 CUP → 320000000). Inmutable: cada cambio es una fila nueva.
+CREATE TABLE exchange_rate (
+    id TEXT NOT NULL PRIMARY KEY,
+    currency_code TEXT NOT NULL REFERENCES currency(code),
+    rate_micro INTEGER NOT NULL CHECK (rate_micro > 0),
+    user_id TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX exchange_rate_current ON exchange_rate(currency_code, created_at);
+
+CREATE TRIGGER exchange_rate_no_update BEFORE UPDATE ON exchange_rate
+BEGIN
+    SELECT RAISE(ABORT, 'El historial de tasas no se puede modificar');
+END;
+
+insertCurrency:
+INSERT INTO currency(code, name, symbol, is_base, active, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, 1, ?, ?, ?);
+
+selectAll:
+SELECT * FROM currency ORDER BY is_base DESC, code;
+
+selectActive:
+SELECT * FROM currency WHERE active = 1 ORDER BY is_base DESC, code;
+
+selectBase:
+SELECT * FROM currency WHERE is_base = 1;
+
+update:
+UPDATE currency SET name = ?, symbol = ?, updated_at = ? WHERE code = ?;
+
+setActive:
+UPDATE currency SET active = ?, updated_at = ? WHERE code = ? AND is_base = 0;
+
+insertRate:
+INSERT INTO exchange_rate(id, currency_code, rate_micro, user_id, created_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?);
+
+currentRate:
+SELECT * FROM exchange_rate WHERE currency_code = ? ORDER BY created_at DESC, id DESC LIMIT 1;
+
+rateHistory:
+SELECT * FROM exchange_rate WHERE currency_code = ? ORDER BY created_at DESC, id DESC LIMIT ?;

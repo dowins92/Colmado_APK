@@ -58,10 +58,12 @@ import com.example.colmado.ui.theme.ColmadoColors
 enum class Module(val title: String) {
     Venta("Área de Venta"),
     Almacen("Almacén"),
+    Administracion("Administración"),
 }
 
+/** @param showAdmin el módulo Administración solo lo ve el administrador. */
 @Composable
-fun WelcomeScreen(onModuleSelected: (Module) -> Unit) {
+fun WelcomeScreen(onModuleSelected: (Module) -> Unit, showAdmin: Boolean = false) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -112,6 +114,12 @@ fun WelcomeScreen(onModuleSelected: (Module) -> Unit) {
                     modifier = Modifier.weight(1f),
                     onClick = { onModuleSelected(Module.Almacen) },
                 ) { WarehouseIllustration(it) }
+            }
+            if (showAdmin) {
+                AdminModuleCard(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp),
+                    onClick = { onModuleSelected(Module.Administracion) },
+                )
             }
             Spacer(Modifier.height(32.dp))
             Text(
@@ -260,5 +268,38 @@ private fun ModuleCard(
             }
         }
         Box(Modifier.fillMaxWidth().height(5.dp).background(accent))
+    }
+}
+
+/** Tarjeta ancha del módulo Administración (solo administrador), en el azul marino de la marca. */
+@Composable
+private fun AdminModuleCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier
+            .shadow(10.dp, shape, ambientColor = ColmadoColors.Navy, spotColor = ColmadoColors.Navy)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(ColmadoColors.Navy, Color(0xFF1748A8))))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) { com.example.colmado.ui.components.AdminIllustration(Modifier.height(48.dp)) }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            BasicText(
+                "Administración",
+                style = TextStyle(color = Color.White, fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 21.sp),
+            )
+            Text("Usuarios, monedas y configuración", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+        }
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(ColmadoColors.Orange),
+            contentAlignment = Alignment.Center,
+        ) { Chevron(Modifier.size(22.dp)) }
     }
 }

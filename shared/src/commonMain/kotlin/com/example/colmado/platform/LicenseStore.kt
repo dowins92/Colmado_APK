@@ -30,3 +30,6 @@ class InMemoryLicenseStore(private var text: String? = null, private var lastSee
     override fun loadLastSeenDate() = lastSeen
     override fun saveLastSeenDate(date: String) { lastSeen = date }
 }
+
+/** "04/12/2026 15:30" en la hora local del dispositivo. */
+expect fun formatDateTime(epochMillis: Long): String
