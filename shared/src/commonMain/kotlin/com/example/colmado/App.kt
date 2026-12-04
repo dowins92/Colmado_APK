@@ -3,6 +3,11 @@ package com.example.colmado
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import com.example.colmado.ui.activation.ActivationScreen
+import com.example.colmado.ui.activation.ActivationStatus
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -64,12 +69,37 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
 @Preview
 fun App() {
     ColmadoTheme {
-        var showSplash by rememberSaveable { mutableStateOf(true) }
-        Crossfade(showSplash, animationSpec = tween(450)) { splash ->
-            if (splash) SplashScreen(version = AppVersion, onFinished = { showSplash = false })
-            else AppNavigation()
+        // Splash → activación (mientras no haya licencia válida) → app
+        var stage by rememberSaveable { mutableStateOf(AppStage.Splash) }
+        Crossfade(stage, animationSpec = tween(450)) { current ->
+            when (current) {
+                AppStage.Splash -> SplashScreen(version = AppVersion, onFinished = { stage = AppStage.Activation })
+                AppStage.Activation -> ActivationFlow(onActivated = { stage = AppStage.Main })
+                AppStage.Main -> AppNavigation()
+            }
         }
     }
+}
+
+private enum class AppStage { Splash, Activation, Main }
+
+@Composable
+private fun ActivationFlow(onActivated: () -> Unit) {
+    var status by remember { mutableStateOf<ActivationStatus>(ActivationStatus.Idle) }
+    var pending by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pending) {
+        if (pending == null) return@LaunchedEffect
+        status = ActivationStatus.Checking
+        delay(700)
+        // TODO(licencias, paso 3): verificar firma ECDSA, código de dispositivo y expiración, y guardar la activación
+        status = ActivationStatus.Failed("Licencia recibida. La verificación se activará en el siguiente paso del desarrollo.")
+        pending = null
+    }
+    ActivationScreen(
+        status = status,
+        onLicense = { pending = it },
+        onSkip = onActivated, // temporal: acceso de desarrollo hasta que exista la verificación
+    )
 }
 
 const val AppVersion = "v1.0"
