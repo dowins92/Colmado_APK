@@ -193,7 +193,7 @@ private fun SellerDetail(
             }
         }
         AdminCard {
-            SectionTitle("Permisos en el Mostrador", "Vender siempre puede; elige qué más puede hacer")
+            SectionTitle("Permisos en el Área de Venta", "Vender siempre puede; elige qué más puede hacer")
             SellerPermission.entries.forEach { p ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(p.label, color = ColmadoColors.NavyText, fontSize = 15.sp, modifier = Modifier.weight(1f))

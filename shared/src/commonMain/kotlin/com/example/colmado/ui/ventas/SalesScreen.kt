@@ -41,6 +41,7 @@ import com.example.colmado.data.PaymentMethod
 import com.example.colmado.data.Quantities
 import com.example.colmado.data.SaleRecord
 import com.example.colmado.data.SalesService
+import com.example.colmado.data.ReturnsService
 import com.example.colmado.data.SalesSummary
 import com.example.colmado.data.nowMillis
 import com.example.colmado.db.ColmadoDatabase
@@ -77,6 +78,7 @@ private enum class Period(val label: String) { Yesterday("Ayer"), Week("Últimos
 @Composable
 fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {
     val sales = remember { SalesService(db, deviceCode) }
+    val returns = remember { ReturnsService(db, deviceCode) }
     var historyTab by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
@@ -90,7 +92,7 @@ fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBac
 
     selected?.let { id ->
         PlatformBackHandler { selected = null }
-        SaleDetail(id, sales, session, notice, onBack = { selected = null; notice = null }) { msg, err -> notice = msg to err; version++ }
+        SaleDetail(id, sales, returns, session, notice, onBack = { selected = null; notice = null }) { msg, err -> notice = msg to err; version++ }
         return
     }
 
@@ -106,17 +108,26 @@ fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBac
             }
         }
         notice?.let { Notice(it.first, it.second) }
-        if (!historyTab) TodayTab(sales, areaFilter, version) { notice = null; selected = it }
+        if (!historyTab) TodayTab(sales, returns, areaFilter, version) { notice = null; selected = it }
         else HistoryTab(sales, areaFilter, version) { notice = null; selected = it }
     }
 }
 
 @Composable
-private fun TodayTab(sales: SalesService, areaId: String?, version: Int, onOpen: (String) -> Unit) {
+private fun TodayTab(sales: SalesService, returns: ReturnsService, areaId: String?, version: Int, onOpen: (String) -> Unit) {
     val now = nowMillis()
     val list = remember(version, areaId) { sales.sales(localDayStart(now), localDayStart(now, 1), areaId) }
+    val todayReturns = remember(version, areaId) { returns.returns(localDayStart(now), localDayStart(now, 1), areaId).filter { it.doc.status == "CONFIRMED" } }
     val summary = sales.summary(list)
     SummaryCard("Vendido hoy", summary, big = true)
+    if (todayReturns.isNotEmpty()) AdminCard {
+        val refunded = todayReturns.sumOf { it.refundCents }
+        LineRow("Devoluciones (${todayReturns.size})", "-" + refunded.money(), Danger)
+        Row {
+            Text("Neto del día", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text((summary.totalCents - refunded).money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 18.sp)
+        }
+    }
     val top = sales.topProducts(list)
     if (top.isNotEmpty()) AdminCard {
         SectionTitle("Más vendidos hoy")
@@ -258,6 +269,7 @@ private fun SaleRow(s: SaleRecord, showDate: Boolean, onClick: () -> Unit) {
 private fun SaleDetail(
     id: String,
     sales: SalesService,
+    returns: ReturnsService,
     session: Session,
     notice: Pair<String, Boolean>?,
     onBack: () -> Unit,
@@ -315,6 +327,15 @@ private fun SaleDetail(
                 p.change_cents?.takeIf { it > 0 }?.let { LineRow("  Cambio", it.money(), Success) }
             }
         }
+        // Devoluciones de esta venta
+        val saleReturns = remember(version) { returns.returnsOf(id) }
+        if (saleReturns.isNotEmpty()) AdminCard {
+            SectionTitle("Devoluciones")
+            saleReturns.forEach { r ->
+                val rec = remember(r.id) { returns.record(r.id) }
+                LineRow("${rec?.number ?: ""} · ${formatDateTime(r.created_at)}", "-" + r.total_cents.money(), Danger)
+            }
+        }
         ActionButton("Compartir comprobante", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) {
             share(sales.receiptText(sale, business, ::formatDateTime))
         }
@@ -345,7 +366,7 @@ private fun SaleDetail(
 // ---------------------------------------------------------------- Piezas
 
 @Composable
-private fun VentasScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun VentasScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         ModuleTopBar(title, ColmadoColors.Blue, onBack)
         Column(
@@ -358,7 +379,7 @@ private fun VentasScaffold(title: String, onBack: () -> Unit, content: @Composab
 }
 
 @Composable
-private fun Tab(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun Tab(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Text(
         text, color = if (selected) Color.White else ColmadoColors.NavyText, fontWeight = FontWeight.Bold,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,

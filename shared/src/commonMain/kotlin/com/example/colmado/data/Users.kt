@@ -12,15 +12,15 @@ expect object PinHasher {
 enum class UserRole { ADMIN, SELLER }
 
 /**
- * Acciones del Mostrador que el administrador puede dar a cada vendedor.
- * Vender siempre está permitido; el resto de Ventas (historial, devoluciones,
- * clientes, cierres, reportes) es solo del administrador.
+ * Acciones que el administrador puede dar a cada vendedor dentro del Área de Venta.
+ * Vender siempre está permitido; el resto depende de estos permisos.
  */
 enum class SellerPermission(val label: String) {
     APPLY_DISCOUNT("Aplicar descuentos"),
     SUSPEND_SALE("Poner ventas en espera"),
     FOREIGN_CURRENCY("Cobrar en otras monedas"),
     BUY_CURRENCY("Comprar divisas (USD, EUR…)"),
+    RETURNS("Registrar devoluciones (devuelve dinero)"),
 }
 
 class UserException(message: String) : Exception(message)

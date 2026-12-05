@@ -209,3 +209,15 @@ JOIN product ON product.id = document_line.product_id
 JOIN unit ON unit.id = product.unit_id
 WHERE document.type = 'SALE' AND document.created_at >= :fromMillis AND document.created_at < :toMillis
 ORDER BY document_line.line_no;
+
+-- Devoluciones confirmadas de una venta
+returnsOfSale:
+SELECT * FROM document WHERE type = 'SALE_RETURN' AND related_document_id = ? AND status = 'CONFIRMED' ORDER BY created_at;
+
+-- Devoluciones de un período; de un área o de todas (locationId nulo)
+returnsBetween:
+SELECT * FROM document
+WHERE type = 'SALE_RETURN' AND status IN ('CONFIRMED', 'CANCELLED') AND deleted_at IS NULL
+  AND created_at >= :fromMillis AND created_at < :toMillis
+  AND (:locationId IS NULL OR location_to_id = :locationId)
+ORDER BY created_at DESC;
