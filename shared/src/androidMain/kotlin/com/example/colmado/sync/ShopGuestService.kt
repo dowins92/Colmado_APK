@@ -184,6 +184,9 @@ class ShopGuestService : Service() {
         fun reportScanFailure(message: String) = update { ShopGuestState(ShopGuestStatus.Failed(message)) }
 
         /** Al abrir la app: si la vendedora estaba enlazada a la tienda de la jornada, se reconecta sola. */
+        /** ¿Este móvil se unió alguna vez a una tienda (escaneó su código)? */
+        fun hasJoined(context: Context): Boolean = prefs(context).getString(KEY_QR, null) != null
+
         fun resumeIfActive(context: Context) {
             val p = prefs(context)
             val qr = p.getString(KEY_QR, null) ?: return

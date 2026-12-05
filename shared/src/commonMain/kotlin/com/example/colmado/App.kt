@@ -238,6 +238,7 @@ fun App() {
                         areasOf = users::salesAreasOf,
                         onLoggedIn = { user, location -> startSession(user, location); stage = AppStage.Main },
                         biometric = biometric,
+                        shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
                     )
                     AppStage.Main -> if (session != null) {
                         AppNavigation(
@@ -408,6 +409,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             onOpenAlmacen = { openModule(LicenseModule.Almacen, fromWelcome = false) },
             onAbout = { push(Screen.About) },
             onLogout = onLogout,
+            shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
         )
         is Screen.VentaFeature -> when (screen.feature) {
             VentasFeature.VentasRealizadas -> SalesScreen(session, db, deviceCode, onBack = ::pop)
@@ -477,7 +479,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         } else if (screen is Screen.AdminPage) {
             when (screen.section) {
                 AdminSection.Users -> UsersAdminScreen(session, users, remember { users.salesAreasOf(session.user) }, onBack = ::pop)
-                AdminSection.Sync -> SyncDevicesScreen(remember { SyncEngine(db, deviceCode) }, rememberShopHost(), onBack = ::pop)
+                AdminSection.Sync -> SyncDevicesScreen(remember { SyncEngine(db, deviceCode) }, rememberShopHost(), rememberShopGuest()?.takeIf { it.isShopGuestDevice }, onBack = ::pop)
                 AdminSection.Currencies -> CurrenciesScreen(session, currencies, onBack = ::pop)
                 AdminSection.Taxes -> TaxesScreen(session, settings, onBack = ::pop)
                 AdminSection.Locations -> LocationsScreen(session, locations, onBack = ::pop)

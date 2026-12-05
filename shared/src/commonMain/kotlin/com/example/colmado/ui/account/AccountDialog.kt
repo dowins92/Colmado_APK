@@ -137,9 +137,9 @@ fun AccountDialog(session: Session, actions: AccountActions, onDismiss: () -> Un
                         }
                     }
                     // Móvil de la vendedora: enlace con la tienda abierta en el móvil de la dueña
-                    if (!session.isAdmin) {
+                    run {
                         val guest = rememberShopGuest()
-                        if (guest != null) ShopLinkRow(guest)
+                        if (guest != null && (guest.isShopGuestDevice || !session.isAdmin)) ShopLinkRow(guest)
                     }
                     MenuRow("Cambiar mi PIN") { notice = null; panel = Panel.ChangePin }
                     if (actions.salesAreas.size > 1) MenuRow("Cambiar de área de venta") { notice = null; panel = Panel.ChangeArea }

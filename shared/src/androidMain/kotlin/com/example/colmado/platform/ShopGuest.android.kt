@@ -63,6 +63,7 @@ actual fun rememberShopGuest(): ShopGuestController? {
             override fun scanAndJoin(deviceName: String) { pendingJoinName = deviceName.ifBlank { "Móvil de venta" }; scan() }
             override fun scanAndConnect() { pendingJoinName = null; scan() }
             override fun disconnect() = ShopGuestService.stop(context)
+            override val isShopGuestDevice: Boolean get() = ShopGuestService.hasJoined(context)
         }
     }
 }

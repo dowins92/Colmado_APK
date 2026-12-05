@@ -65,6 +65,8 @@ fun LoginScreen(
     areasOf: (App_user) -> List<Location>,
     onLoggedIn: (App_user, Location?) -> Unit,
     biometric: BiometricAuth = NoBiometrics,
+    /** Móvil de venta: enlace con la tienda, visible sin entrar con ninguna cuenta. */
+    shopLink: (@Composable () -> Unit)? = null,
 ) {
     // Si solo existe el administrador, se va directo al PIN
     var selectedId by rememberSaveable { mutableStateOf(users.singleOrNull()?.id) }
@@ -100,6 +102,7 @@ fun LoginScreen(
                 else -> {
                     BrandBanner("¿Quién eres?", "Elige tu usuario para entrar en Colmado")
                     UserPicker(users) { selectedId = it.id }
+                    shopLink?.let { Box(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) { it() } }
                 }
             }
             Spacer(Modifier.height(20.dp))

@@ -41,7 +41,7 @@ import kotlinx.coroutines.delay
  * las vendedoras y el estado de cada móvil del negocio.
  */
 @Composable
-fun SyncDevicesScreen(engine: SyncEngine, host: ShopHostController?, onBack: () -> Unit) {
+fun SyncDevicesScreen(engine: SyncEngine, host: ShopHostController?, guest: com.example.colmado.platform.ShopGuestController? = null, onBack: () -> Unit) {
     // Refresco periódico de la lista de móviles y sus últimos intercambios
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(3_000); tick++ } }
@@ -50,7 +50,10 @@ fun SyncDevicesScreen(engine: SyncEngine, host: ShopHostController?, onBack: () 
     val conflicts = remember(tick) { engine.openConflicts().size }
 
     AdminScaffold("Sincronizar móviles", onBack) {
-        if (host == null) {
+        if (guest != null) {
+            // Móvil de venta: aquí no se abre la tienda, se enlaza con la de la dueña
+            com.example.colmado.ui.components.ShopLinkCard(guest)
+        } else if (host == null) {
             AdminCard {
                 SectionTitle("Solo en Android", "La tienda abierta (punto de acceso y QR) solo funciona en el móvil Android de la dueña.")
             }

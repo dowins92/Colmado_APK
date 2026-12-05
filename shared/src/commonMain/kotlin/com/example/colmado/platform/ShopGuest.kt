@@ -28,6 +28,9 @@ interface ShopGuestController {
     /** Cada jornada: escanea el QR de la tienda abierta y se mantiene sincronizado. */
     fun scanAndConnect()
     fun disconnect()
+
+    /** Este móvil se unió a una tienda (es un móvil de venta): su enlace no depende de quién entre. */
+    val isShopGuestDevice: Boolean
 }
 
 /** Controlador del enlace con la tienda, o null si esta plataforma no lo admite. */

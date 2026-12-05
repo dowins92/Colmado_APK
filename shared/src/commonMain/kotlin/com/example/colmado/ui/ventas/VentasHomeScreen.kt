@@ -59,6 +59,8 @@ fun VentasHomeScreen(
     onLogout: () -> Unit,
     isAllowed: (VentasFeature) -> Boolean = { true },
     showAlmacen: Boolean = true,
+    /** Móvil de venta: enlace con la tienda a la vista. */
+    shopLink: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         Column(
@@ -75,6 +77,7 @@ fun VentasHomeScreen(
                 showAlmacen = showAlmacen,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
             )
+            shopLink?.let { Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) { it() } }
             Spacer(Modifier.weight(1f).heightIn(min = 16.dp))
             AppFooter(version = AppVersion, onAbout = onAbout, onLogout = onLogout)
         }
