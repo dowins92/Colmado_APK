@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 actual fun rememberDeviceCode(): String = "CLM-DEMO-0000-0000-0000"
 
 @Composable
-actual fun rememberShareText(): (String) -> Unit = {}
+actual fun rememberShareText(chooserTitle: String): (String) -> Unit = {}
 
 @Composable
 actual fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit = { onResult(null) }

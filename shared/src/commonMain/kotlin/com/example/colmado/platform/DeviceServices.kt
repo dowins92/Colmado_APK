@@ -8,7 +8,7 @@ expect fun rememberDeviceCode(): String
 
 /** Devuelve una acción que abre el diálogo del sistema para compartir un texto. */
 @Composable
-expect fun rememberShareText(): (String) -> Unit
+expect fun rememberShareText(chooserTitle: String = "Compartir"): (String) -> Unit
 
 /**
  * Devuelve una acción que abre el selector de archivos del sistema; [onResult] recibe el

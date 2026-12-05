@@ -30,7 +30,7 @@ fun androidDeviceCode(context: android.content.Context): String {
 }
 
 @Composable
-actual fun rememberShareText(): (String) -> Unit {
+actual fun rememberShareText(chooserTitle: String): (String) -> Unit {
     val context = LocalContext.current
     return remember {
         { text: String ->
@@ -38,7 +38,7 @@ actual fun rememberShareText(): (String) -> Unit {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
             }
-            context.startActivity(Intent.createChooser(send, "Enviar código de dispositivo"))
+            context.startActivity(Intent.createChooser(send, chooserTitle))
         }
     }
 }

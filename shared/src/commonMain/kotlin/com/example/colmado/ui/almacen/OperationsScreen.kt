@@ -114,7 +114,7 @@ private fun DocumentRow(d: Document, ops: OperationsService, onClick: () -> Unit
                 StatusChip(d.status, Modifier.padding(start = 8.dp))
             }
             Text("${type.label} · ${route(d, ops)}", color = ColmadoColors.NavyText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${formatDateTime(d.created_at)} · ${lines.size} productos", color = Muted, fontSize = 12.sp)
+            Text("${formatDateTime(d.created_at)} · ${lines.size} ${if (lines.size == 1) "producto" else "productos"}", color = Muted, fontSize = 12.sp)
         }
         if (d.total_cents > 0) Text(d.total_cents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold)
     }

@@ -19,7 +19,7 @@ actual fun rememberDeviceCode(): String = remember {
 }
 
 @Composable
-actual fun rememberShareText(): (String) -> Unit = remember {
+actual fun rememberShareText(chooserTitle: String): (String) -> Unit = remember {
     { text: String ->
         val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
         clipboard.setContents(java.awt.datatransfer.StringSelection(text), null)

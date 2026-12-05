@@ -243,7 +243,7 @@ private fun ActivationHeader() {
 @Composable
 private fun DeviceCodeCard(deviceCode: String, modifier: Modifier = Modifier) {
     val clipboard = LocalClipboardManager.current
-    val share = rememberShareText()
+    val share = rememberShareText("Enviar código de dispositivo")
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
