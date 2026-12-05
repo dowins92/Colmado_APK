@@ -142,6 +142,8 @@ internal fun StatusChip(status: String, modifier: Modifier = Modifier) {
 private class EditLine(val product: ProductsFull) {
     var qty by mutableStateOf("")
     var cost by mutableStateOf(if (product.cost_cents > 0) product.cost_cents.centsText() else "")
+    // Vencimiento del lote (dd/mm/aaaa), opcional en las entradas
+    var expires by mutableStateOf("")
 }
 
 @Composable
@@ -166,6 +168,7 @@ private fun OperationEditor(
     val lines = remember { mutableStateListOf<EditLine>() }
     var picking by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
+    var newBarcode by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var suppliersVersion by remember { mutableIntStateOf(0) }
     var newSupplier by remember { mutableStateOf("") }
@@ -231,7 +234,9 @@ private fun OperationEditor(
                     val qty = Quantities.parse(l.qty, decimals = l.product.unit_decimals == 1L)
                         ?: return@ActionButton run { error = "Revisa la cantidad de «${l.product.name}»" + if (l.product.unit_decimals == 0L) " (solo enteros)" else "" }
                     val cost = if (isEntry) (if (l.cost.isBlank()) 0L else parseCents(l.cost) ?: return@ActionButton run { error = "Revisa el costo de «${l.product.name}»" }) else 0L
-                    OperationLine(l.product.id, qty, cost)
+                    val expires = if (!isEntry || l.expires.isBlank()) null
+                        else com.example.colmado.data.IsoDates.fromDayMonthYear(l.expires) ?: return@ActionButton run { error = "Revisa la fecha de vencimiento de «${l.product.name}» (dd/mm/aaaa)" }
+                    OperationLine(l.product.id, qty, cost, expires)
                 }
                 when (val r = ops.post(type, session.user.id, parsed, if (needsFrom) from else null, if (needsTo) to else null, partyId, reasonId, notes)) {
                     is OperationResult.Done -> onPosted(r.documentId, if (r.pending) "${kind.singular} ${r.number} enviada: pendiente de recibir" else "${kind.singular} ${r.number} registrada")
@@ -245,11 +250,11 @@ private fun OperationEditor(
         ops = ops, db = db, deviceCode = deviceCode, origin = if (needsFrom) from else null,
         allowCreate = isEntry,
         onPick = { p -> if (lines.none { it.product.id == p.id }) lines.add(EditLine(p)); picking = false },
-        onCreate = { picking = false; creating = true },
+        onCreate = { code -> picking = false; newBarcode = code; creating = true },
         onDismiss = { picking = false },
     )
     if (creating) QuickProductDialog(
-        session = session, db = db, deviceCode = deviceCode,
+        session = session, db = db, deviceCode = deviceCode, barcode = newBarcode,
         onCreated = { p -> lines.add(EditLine(p)); creating = false },
         onDismiss = { creating = false },
     )
@@ -277,6 +282,11 @@ private fun LineEditor(l: EditLine, isEntry: Boolean, origin: String?, ops: Oper
             if (isEntry) Field("Costo unitario", l.cost, { l.cost = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(12) },
                 Modifier.weight(1f), keyboard = KeyboardType.Decimal)
         }
+        if (isEntry) Field("Vence (dd/mm/aaaa, opcional)", l.expires, { t ->
+            // Solo cifras: las barras se ponen solas (31122026 → 31/12/2026)
+            val d = t.filter(Char::isDigit).take(8)
+            l.expires = buildString { d.forEachIndexed { i, c -> if (i == 2 || i == 4) append('/'); append(c) } }
+        }, keyboard = KeyboardType.Number)
     }
 }
 
@@ -289,19 +299,30 @@ internal fun ProductPicker(
     origin: String?,
     allowCreate: Boolean,
     onPick: (ProductsFull) -> Unit,
-    onCreate: () -> Unit,
+    onCreate: (barcode: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val products = remember { ProductService(db, deviceCode).all().filter { it.active == 1L } }
     var query by remember { mutableStateOf("") }
+    var unknownCode by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
         title = { Text("Elegir producto", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field("Buscar por nombre o código", query, { query = it })
-                if (allowCreate) TextLink("+ Producto nuevo", ColmadoColors.Orange, onClick = onCreate)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("Buscar por nombre o código", query, { query = it; unknownCode = null }, Modifier.weight(1f))
+                    // Con la cámara: si el código es de un producto se elige; si no, se ofrece crearlo con ese código
+                    ScanButton { code ->
+                        products.firstOrNull { it.barcode == code }?.let(onPick) ?: run { query = code; unknownCode = code }
+                    }
+                }
+                unknownCode?.let { code ->
+                    Text("Ningún producto tiene el código $code.", color = Danger, fontSize = 13.sp)
+                    if (allowCreate) TextLink("+ Crear producto con el código $code", ColmadoColors.Orange) { onCreate(code) }
+                }
+                if (allowCreate && unknownCode == null) TextLink("+ Producto nuevo", ColmadoColors.Orange) { onCreate(null) }
                 val q = query.trim().lowercase()
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val shown = products.filter { q.isEmpty() || it.name.lowercase().contains(q) || (it.barcode ?: "").contains(q) }
@@ -325,7 +346,7 @@ internal fun ProductPicker(
 
 /** Alta rápida de un producto al recibir mercancía (lo demás se completa en Productos). */
 @Composable
-private fun QuickProductDialog(session: Session, db: ColmadoDatabase, deviceCode: String, onCreated: (ProductsFull) -> Unit, onDismiss: () -> Unit) {
+private fun QuickProductDialog(session: Session, db: ColmadoDatabase, deviceCode: String, barcode: String?, onCreated: (ProductsFull) -> Unit, onDismiss: () -> Unit) {
     val products = remember { ProductService(db, deviceCode) }
     val warehouse = remember { com.example.colmado.data.WarehouseSettings(db, deviceCode) }
     val units = remember { warehouse.units() }
@@ -341,6 +362,7 @@ private fun QuickProductDialog(session: Session, db: ColmadoDatabase, deviceCode
         title = { Text("Producto nuevo", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                barcode?.let { Text("Código de barras: $it", color = Muted, fontSize = 13.sp) }
                 Field("Nombre", name, { name = it.take(60); error = null }, capitalize = true)
                 Field("Precio de venta", price, { price = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12) }, keyboard = KeyboardType.Decimal)
                 ChoiceRow("Unidad") { units.forEach { u -> Choice(u.abbreviation, unitId == u.id) { unitId = u.id } } }
@@ -350,7 +372,7 @@ private fun QuickProductDialog(session: Session, db: ColmadoDatabase, deviceCode
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && parseCents(price) != null, onClick = {
-                val input = ProductInput(name, categoryId, unitId, null, 0, parseCents(price)!!, warehouse.defaultMinStockMilli(), false, null)
+                val input = ProductInput(name, categoryId, unitId, barcode, 0, parseCents(price)!!, warehouse.defaultMinStockMilli(), false, null)
                 products.create(input, session.user.id).fold(
                     { id -> products.all().firstOrNull { it.id == id }?.let(onCreated) },
                     { error = it.message },

@@ -74,7 +74,8 @@ CREATE TABLE document_line (
     discount_cents INTEGER NOT NULL DEFAULT 0,
     total_cents INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
-    origin_device TEXT NOT NULL
+    origin_device TEXT NOT NULL,
+    expires_on TEXT  -- v8: vencimiento del lote recibido (aaaa-mm-dd), en entradas
 );
 
 CREATE UNIQUE INDEX document_line_no ON document_line(document_id, line_no);
@@ -131,8 +132,8 @@ VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NUL
 
 insertLine:
 INSERT INTO document_line(id, document_id, line_no, product_id, qty_milli, unit_price_cents, unit_cost_cents,
-                          discount_cents, total_cents, created_at, origin_device)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                          discount_cents, total_cents, created_at, origin_device, expires_on)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertPayment:
 INSERT INTO payment(id, document_id, method, amount_cents, received_cents, change_cents, reference, created_at, origin_device,
@@ -246,3 +247,14 @@ UPDATE party SET name = :name, phone = :phone, notes = :notes, updated_at = :now
 
 softDeleteParty:
 UPDATE party SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+-- v8: entradas confirmadas de los productos que tienen algún lote con vencimiento, de la más
+-- reciente a la más antigua (para estimar qué lotes quedan en existencia)
+entryLinesForExpiry:
+SELECT document_line.product_id, document_line.qty_milli, document_line.expires_on, document.created_at,
+       document.id AS document_id
+FROM document_line
+JOIN document ON document.id = document_line.document_id
+WHERE document.status = 'CONFIRMED' AND document.type IN ('PURCHASE', 'RECEIPT') AND document_line.qty_milli > 0
+  AND document_line.product_id IN (SELECT DISTINCT product_id FROM document_line WHERE expires_on IS NOT NULL)
+ORDER BY document_line.product_id, document.created_at DESC, document_line.line_no DESC;

@@ -71,6 +71,7 @@ import com.example.colmado.ui.almacen.ReportsScreen
 import com.example.colmado.ui.almacen.AlertsScreen
 import com.example.colmado.data.OperationKind
 import com.example.colmado.ui.login.SetupChoiceScreen
+import com.example.colmado.ui.login.RestoreFirstRunScreen
 import com.example.colmado.ui.login.JoinBusinessScreen
 import com.example.colmado.platform.rememberShopGuest
 import com.example.colmado.platform.rememberShopHost
@@ -140,7 +141,7 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
     restore = { routes -> routes.map(Screen::fromRoute) },
 )
 
-private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinBusiness, AdminSetup, Login, Main }
+private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinBusiness, RestoreBackup, AdminSetup, Login, Main }
 
 @Composable
 @Preview
@@ -206,7 +207,9 @@ fun App() {
                         businessName = LicenseAccess(licenseState).license?.business,
                         onImport = { stage = AppStage.JoinBusiness },
                         onFromScratch = { stage = AppStage.AdminSetup },
+                        onRestore = { stage = AppStage.RestoreBackup },
                     )
+                    AppStage.RestoreBackup -> RestoreFirstRunScreen(onBack = { stage = AppStage.SetupChoice })
                     AppStage.JoinBusiness -> JoinBusinessScreen(
                         guest = rememberShopGuest(),
                         // Ya hay usuarios (los de la dueña): la vendedora entra con su PIN

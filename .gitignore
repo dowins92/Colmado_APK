@@ -21,3 +21,8 @@ node_modules/
 # Licencias: nunca versionar licencias emitidas ni claves privadas
 *.lic
 clave_privada*
+
+# Firma de la app: la clave nunca se versiona
+*.jks
+*.keystore
+firma.properties

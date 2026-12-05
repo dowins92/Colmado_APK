@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copias de seguridad que se comparten (WhatsApp, Telegram…): solo esa carpeta -->
+<!-- Archivos que se comparten (WhatsApp, Telegram…): copias de seguridad y comprobantes -->
 <paths>
     <cache-path name="respaldos" path="respaldos/" />
+    <cache-path name="comprobantes" path="comprobantes/" />
 </paths>

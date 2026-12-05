@@ -104,6 +104,9 @@ class SyncEngine(
     /** Número corto de este dispositivo (1 = el de la dueña), o null si aún no está registrado. */
     fun deviceNumber(): Long? = db.syncQueries.selectDevice(deviceCode).executeAsOneOrNull()?.number
 
+    /** Código de este móvil (para marcarlo en la lista de móviles del negocio). */
+    fun selfCode(): String = deviceCode
+
     /** Registra este dispositivo si no lo está (el primero del negocio recibe el 1). */
     fun ensureSelf(name: String): Long = registerDevice(deviceCode, name)
 

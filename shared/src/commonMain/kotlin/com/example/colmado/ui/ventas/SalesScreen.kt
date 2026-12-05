@@ -280,6 +280,7 @@ private fun SaleDetail(
         sales.sale(id)
     } ?: return
     val business = LocalLicenseAccess.current.license?.business
+    var printing by remember { mutableStateOf(false) }
     val share = rememberShareText("Compartir comprobante")
     var cancelling by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
@@ -336,9 +337,11 @@ private fun SaleDetail(
                 LineRow("${rec?.number ?: ""} · ${formatDateTime(r.created_at)}", "-" + r.total_cents.money(), Danger)
             }
         }
-        ActionButton("Compartir comprobante", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) {
+        ActionButton("Imprimir o enviar como imagen", Modifier.fillMaxWidth()) { printing = true }
+        ActionButton("Compartir como texto", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) {
             share(sales.receiptText(sale, business, ::formatDateTime))
         }
+        if (printing) com.example.colmado.ui.components.PrintReceiptDialog(com.example.colmado.data.Receipt.of(sale, business, ::formatDateTime)) { printing = false }
         // Anular: solo el administrador (devuelve las existencias al área)
         if (!sale.cancelled && session.isAdmin) {
             if (!cancelling) {

@@ -128,3 +128,15 @@ internal fun parseCents(text: String): Long? {
 
 /** 1250 → "12.50" (para rellenar un campo editable). */
 internal fun Long.centsText(): String = "${this / 100}.${(this % 100).toString().padStart(2, '0')}"
+
+/** Botón para leer un código de barras con la cámara del teléfono (no aparece si no hay cámara). */
+@Composable
+internal fun ScanButton(prompt: String = "Apunta al código de barras del producto", size: Dp = 56.dp, onCode: (String) -> Unit) {
+    val scanner = com.example.colmado.platform.rememberBarcodeScanner { onCode(it); false }
+    if (!scanner.available) return
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(size).clip(RoundedCornerShape(16.dp)).background(ColmadoColors.Blue)
+            .clickable { scanner.scan(prompt) },
+        contentAlignment = Alignment.Center,
+    ) { com.example.colmado.ui.components.BarcodeIcon(Modifier.size(size * 0.5f)) }
+}

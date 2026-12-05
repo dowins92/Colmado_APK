@@ -73,3 +73,23 @@ fun parseMoney(text: String): Long? {
     if (value < 0) return null
     return (value * 100).roundToLong()
 }
+
+/** Comprobante para imprimir o compartir, a partir de la venta recién cobrada. */
+fun CompletedSale.receipt(business: String?, area: String, seller: String?, date: String): com.example.colmado.data.Receipt {
+    val m = com.example.colmado.data.Receipt.Companion::money
+    return com.example.colmado.data.Receipt(
+        business = business,
+        number = number,
+        date = date,
+        headerLines = listOfNotNull(area, seller?.let { "Atendió: $it" }, customerName?.let { "Cliente: $it" }),
+        items = lines.map { l -> com.example.colmado.data.ReceiptItem(l.product.name, "${l.qty} ${l.product.unit} × ${m(l.product.priceCents)}", m(l.totalCents)) },
+        rows = buildList {
+            if (discountCents > 0) add(com.example.colmado.data.ReceiptRow("Descuento", "-" + m(discountCents)))
+            if (surchargeCents > 0) add(com.example.colmado.data.ReceiptRow("Recargo transferencia", "+" + m(surchargeCents)))
+            add(com.example.colmado.data.ReceiptRow("TOTAL", m(totalCents), strong = true))
+            add(com.example.colmado.data.ReceiptRow("Forma de pago", method.label))
+            cashCents?.let { add(com.example.colmado.data.ReceiptRow("Efectivo recibido", m(it))) }
+            changeCents?.let { add(com.example.colmado.data.ReceiptRow("Cambio", m(it))) }
+        },
+    )
+}

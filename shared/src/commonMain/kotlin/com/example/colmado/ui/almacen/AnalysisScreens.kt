@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.colmado.data.AlertsService
+import com.example.colmado.data.expiring
 import com.example.colmado.data.OperationsService
 import com.example.colmado.data.ProductFigure
 import com.example.colmado.data.ProductService
@@ -129,10 +130,22 @@ fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, on
     val stock = remember { alerts.stock() }
     val transfers = remember { alerts.pendingTransfers() }
     val pendingOrders = remember { alerts.pendingOrders() }
+    val expiring = remember { alerts.expiring(com.example.colmado.platform.todayIso()) }
 
     AlmacenScaffold("Alertas", onBack) {
-        if (stock.isEmpty() && transfers.isEmpty() && pendingOrders.isEmpty()) {
+        if (stock.isEmpty() && transfers.isEmpty() && pendingOrders.isEmpty() && expiring.isEmpty()) {
             AdminCard { Text("Todo en orden: no hay alertas.", color = Success, fontWeight = FontWeight.Bold) }
+        }
+        val expired = expiring.filter { it.expired }
+        val soon = expiring.filter { !it.expired }
+        if (expired.isNotEmpty()) AlertCard("Vencidos (${expired.size})", Danger) {
+            expired.forEach { a -> AlertRow(a.name, "Venció el ${com.example.colmado.data.IsoDates.toDayMonthYear(a.expiresOn)}", "${Quantities.format(a.qtyMilli)} ${a.unit}", Danger) }
+        }
+        if (soon.isNotEmpty()) AlertCard("Próximos a vencer (${soon.size})", Warning) {
+            soon.forEach { a ->
+                val cuando = when (a.daysLeft) { 0L -> "hoy"; 1L -> "mañana"; else -> "en ${a.daysLeft} días" }
+                AlertRow(a.name, "Vence $cuando (${com.example.colmado.data.IsoDates.toDayMonthYear(a.expiresOn)})", "${Quantities.format(a.qtyMilli)} ${a.unit}", Warning)
+            }
         }
         val soldOut = stock.filter { it.soldOut }
         val low = stock.filter { !it.soldOut }
@@ -152,7 +165,7 @@ fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, on
                 AlertRow(orders.number(o), orderStatusLabel(o.status) + (o.expected_on?.let { " · para $it" } ?: ""), orders.totalOf(o.id).money(), orderStatusColor(o.status))
             }
         }
-        Text("Los productos próximos a vencer aparecerán aquí cuando se registren lotes con fecha de vencimiento.", color = Muted, fontSize = 12.sp)
+        Text("Para los vencimientos, indica la fecha del lote al registrar la entrada. Se supone que sale primero lo más antiguo.", color = Muted, fontSize = 12.sp)
     }
 }
 

@@ -1,5 +1,7 @@
 package com.example.colmado.ui.login
 
+import com.example.colmado.PlatformBackHandler
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +54,7 @@ import com.example.colmado.ui.theme.ColmadoColors
  * dueña (móviles de las vendedoras) o configurar un negocio nuevo desde cero (crea el administrador).
  */
 @Composable
-fun SetupChoiceScreen(businessName: String?, onImport: () -> Unit, onFromScratch: () -> Unit) {
+fun SetupChoiceScreen(businessName: String?, onImport: () -> Unit, onFromScratch: () -> Unit, onRestore: () -> Unit = {}) {
     SetupScaffold("¿Cómo quieres empezar?", businessName ?: "Primer inicio de Colmado") {
         ChoiceCard(
             icon = AdminIcon.Sync,
@@ -67,6 +69,13 @@ fun SetupChoiceScreen(businessName: String?, onImport: () -> Unit, onFromScratch
             text = "Para el móvil de la dueña: se crea el administrador y se empieza con el negocio vacío.",
             accent = ColmadoColors.Orange,
             onClick = onFromScratch,
+        )
+        ChoiceCard(
+            icon = AdminIcon.Backup,
+            title = "Restaurar una copia de seguridad",
+            text = "Si se perdió o se cambió el móvil: se recupera todo el negocio desde una copia guardada (WhatsApp, Telegram…).",
+            accent = ColmadoColors.NavyText,
+            onClick = onRestore,
         )
     }
 }
@@ -174,5 +183,56 @@ private fun Step(n: Int, text: String) {
             Text("$n", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
         Text(text, color = ColmadoColors.NavyText, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+/**
+ * «Restaurar una copia» en el primer inicio (móvil nuevo tras un accidente): se elige la copia y
+ * se teclea el PIN del administrador que hay en ella; luego la app se reinicia con esos datos.
+ */
+@Composable
+fun RestoreFirstRunScreen(onBack: () -> Unit) {
+    val backups = com.example.colmado.data.rememberDatabaseBackups()
+    var picked by remember { mutableStateOf<com.example.colmado.data.BackupSummary?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var askPin by remember { mutableStateOf(false) }
+    PlatformBackHandler(onBack = onBack)
+    SetupScaffold("Restaurar una copia", "Recupera tu negocio en este móvil") {
+        if (!backups.supported) Text("Restaurar copias solo está disponible en Android.", color = ColmadoColors.NavyText)
+        Step(1, "Guarda en este móvil el archivo de la copia (por ejemplo, descárgalo del chat de WhatsApp o Telegram donde lo enviaste).")
+        Step(2, "Elígelo y escribe el PIN del administrador de esa copia.")
+        val s = picked
+        if (s == null) {
+            Box(
+                Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(ColmadoColors.Orange)
+                    .clickable(enabled = backups.supported) { error = null; backups.pick { r -> r.fold({ picked = it }, { error = it.message }) } },
+                contentAlignment = Alignment.Center,
+            ) { Text("Elegir la copia", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Copia del negocio de ${s.adminName}", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Text("${s.products} productos · ${s.sales} ventas · ${s.users} usuarios", color = Muted, fontSize = 14.sp)
+                s.lastActivity?.let { Text("Último movimiento: ${com.example.colmado.platform.formatDateTime(it)}", color = Muted, fontSize = 14.sp) }
+            }
+            Box(
+                Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(ColmadoColors.Blue).clickable { error = null; askPin = true },
+                contentAlignment = Alignment.Center,
+            ) { Text("Restaurar esta copia", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+            Text("Elegir otra", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { picked = null })
+        }
+        error?.let { Text(it, color = Color(0xFFD93025), fontSize = 14.sp, textAlign = TextAlign.Center) }
+        Text("Volver", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(10.dp))
+    }
+    val s = picked
+    if (askPin && s != null) com.example.colmado.ui.admin.PinDialog(
+        title = "PIN de ${s.adminName}",
+        check = { pin -> s.acceptsAdminPin(pin) },
+        onDismiss = { askPin = false },
+    ) {
+        askPin = false
+        backups.restorePicked().onFailure { error = it.message ?: "No se pudo restaurar" }
     }
 }

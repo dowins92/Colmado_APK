@@ -1,0 +1,2 @@
+-- Migración 7 → 8: fecha de vencimiento de los lotes que entran al almacén.
+ALTER TABLE document_line ADD COLUMN expires_on TEXT;

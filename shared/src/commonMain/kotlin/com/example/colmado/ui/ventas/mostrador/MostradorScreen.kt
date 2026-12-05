@@ -195,13 +195,18 @@ fun MostradorScreen(
             onDismiss = { showBuyCurrency = false },
         )
     }
+    val business = LocalLicenseAccess.current.license?.business
+    var printing by remember { mutableStateOf<com.example.colmado.data.Receipt?>(null) }
     vm.lastSale?.let { sale ->
         SaleCompletedDialog(
             sale = sale,
-            onPrint = { vm.message = "Impresión de comprobantes: disponible próximamente" },
+            onPrint = {
+                printing = sale.receipt(business, vm.pointOfSale, session?.user?.name, com.example.colmado.platform.formatDateTime(com.example.colmado.data.nowMillis()))
+            },
             onDone = { vm.lastSale = null; cartOpen = false },
         )
     }
+    printing?.let { com.example.colmado.ui.components.PrintReceiptDialog(it) { printing = null } }
 }
 
 @Composable
@@ -274,6 +279,12 @@ private fun Catalog(
     minCardWidth: androidx.compose.ui.unit.Dp = 150.dp,
 ) {
     val readOnly = LocalLicenseAccess.current.readOnly
+    // Lector con la cámara: cada código leído entra en la venta y la cámara se vuelve a abrir
+    val scanner = com.example.colmado.platform.rememberBarcodeScanner { vm.onBarcode(it) }
+    val onScan = {
+        if (scanner.available) scanner.scan("Apunta al código de barras del producto", continuous = true)
+        else vm.message = "El lector con la cámara está disponible en Android"
+    }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
@@ -300,7 +311,7 @@ private fun Catalog(
                     .size(56.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(ColmadoColors.Blue)
-                    .clickable(onClick = vm::scanBarcode),
+                    .clickable(onClick = onScan),
                 contentAlignment = Alignment.Center,
             ) { BarcodeIcon(Modifier.size(28.dp)) }
         }

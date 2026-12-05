@@ -68,14 +68,14 @@ fun SyncDevicesScreen(engine: SyncEngine, host: ShopHostController?, onBack: () 
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColmadoColors.Background).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (d.number == 1L) ColmadoColors.Orange else ColmadoColors.Blue), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (d.code == engine.selfCode()) ColmadoColors.Orange else ColmadoColors.Blue), contentAlignment = Alignment.Center) {
                         Text(d.number.toString().padStart(2, '0'), color = Color.White, fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(d.name, color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
                         Text(
                             when {
-                                d.number == 1L -> "Este móvil (principal)"
+                                d.code == engine.selfCode() -> "Este móvil (principal)"
                                 contact != null -> "Último intercambio: ${formatDateTime(contact)}"
                                 else -> "Sin intercambios todavía"
                             },

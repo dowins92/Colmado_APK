@@ -202,5 +202,75 @@ class AlertsService(private val db: ColmadoDatabase, private val deviceCode: Str
     fun pendingTransfers() = operations.pendingTransfers()
     fun pendingOrders() = PurchaseOrderService(db, deviceCode).pending()
 
-    fun count(): Int = stock().size + pendingTransfers().size + pendingOrders().size
+    fun count(todayIso: String? = null): Int = stock().size + pendingTransfers().size + pendingOrders().size +
+        (todayIso?.let { expiringLots(it, 30).size } ?: 0)
+
+    internal fun expiringLots(todayIso: String, withinDays: Long): List<ExpiryAlert> {
+        val today = IsoDates.epochDay(todayIso) ?: return emptyList()
+        val products = ProductService(db, deviceCode).all().associateBy { it.id }
+        return db.documentsQueries.entryLinesForExpiry().executeAsList().groupBy { it.product_id }.flatMap { (productId, entries) ->
+            val p = products[productId] ?: return@flatMap emptyList<ExpiryAlert>()
+            var left = db.stockQueries.totalOf(productId).executeAsOne()
+            val alerts = ArrayList<ExpiryAlert>()
+            for (e in entries) {
+                if (left <= 0) break
+                val fromThisLot = minOf(left, e.qty_milli)
+                left -= fromThisLot
+                val expires = e.expires_on ?: continue
+                val days = (IsoDates.epochDay(expires) ?: continue) - today
+                if (days <= withinDays) alerts += ExpiryAlert(productId, p.name, p.unit_abbr, expires, fromThisLot, days)
+            }
+            alerts
+        }.sortedBy { it.daysLeft }
+    }
 }
+
+/** Lote que vence pronto (o ya venció) y del que probablemente aún queda en existencia. */
+data class ExpiryAlert(
+    val productId: String,
+    val name: String,
+    val unit: String,
+    val expiresOn: String,
+    /** Lo que se estima que queda de ese lote. */
+    val qtyMilli: Long,
+    val daysLeft: Long,
+) {
+    val expired: Boolean get() = daysLeft < 0
+}
+
+/** Fechas "aaaa-mm-dd" ↔ número de día (para contar los días que faltan). */
+object IsoDates {
+    fun epochDay(iso: String): Long? {
+        val p = iso.trim().split('-').mapNotNull { it.toIntOrNull() }
+        if (p.size != 3) return null
+        var (y, m, d) = Triple(p[0], p[1], p[2])
+        if (m !in 1..12 || d !in 1..31) return null
+        // Algoritmo de días civiles (Howard Hinnant)
+        y -= if (m <= 2) 1 else 0
+        val era = (if (y >= 0) y else y - 399) / 400
+        val yoe = y - era * 400
+        val doy = (153 * (m + (if (m > 2) -3 else 9)) + 2) / 5 + d - 1
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097L + doe - 719468
+    }
+
+    /** "31/12/2026" o "31-12-26" → "2026-12-31"; null si no es una fecha válida. */
+    fun fromDayMonthYear(text: String): String? {
+        val p = text.trim().split('/', '-', '.').mapNotNull { it.trim().toIntOrNull() }
+        if (p.size != 3) return null
+        val (d, m, y0) = Triple(p[0], p[1], p[2])
+        val y = if (y0 < 100) 2000 + y0 else y0
+        if (m !in 1..12 || d !in 1..31 || y !in 2000..2100) return null
+        val iso = "$y-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
+        return iso.takeIf { epochDay(it) != null }
+    }
+
+    fun toDayMonthYear(iso: String): String = iso.split('-').let { if (it.size == 3) "${it[2]}/${it[1]}/${it[0]}" else iso }
+}
+
+/**
+ * Vencimientos: para cada producto con lotes fechados se supone que sale primero lo más antiguo,
+ * así que la existencia actual corresponde a las entradas más recientes. Avisa de los lotes que
+ * vencen en [withinDays] días (o ya vencieron) y de los que aún queda algo.
+ */
+fun AlertsService.expiring(todayIso: String, withinDays: Long = 30): List<ExpiryAlert> = expiringLots(todayIso, withinDays)

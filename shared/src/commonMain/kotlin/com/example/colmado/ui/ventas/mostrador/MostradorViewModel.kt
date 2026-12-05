@@ -154,8 +154,18 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         customer = null
     }
 
-    fun scanBarcode() {
-        message = "Lector de códigos de barras: disponible próximamente"
+    /** Código leído con la cámara: añade el producto al carrito. Devuelve true para seguir escaneando. */
+    fun onBarcode(code: String): Boolean {
+        val product = products.firstOrNull { it.barcode.isNotEmpty() && it.barcode == code }
+        if (product == null) {
+            message = "No hay ningún producto con el código $code"
+            return false
+        }
+        val before = qtyOf(product)
+        add(product)
+        if (qtyOf(product) == before) return false // agotado: se avisa y se para
+        message = "${product.name} · ${qtyOf(product)} en la venta"
+        return true
     }
 
     /** Vuelve a leer productos y existencias (p. ej. tras recibir mercancía de la dueña). */

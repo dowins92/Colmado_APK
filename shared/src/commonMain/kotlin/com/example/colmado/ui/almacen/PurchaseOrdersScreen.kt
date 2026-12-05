@@ -177,7 +177,7 @@ private fun NewOrder(session: Session, db: ColmadoDatabase, deviceCode: String, 
     if (picking) ProductPicker(
         ops = ops, db = db, deviceCode = deviceCode, origin = null, allowCreate = false,
         onPick = { p -> if (lines.none { it.product.id == p.id }) lines.add(OrderEditLine(p)); picking = false },
-        onCreate = {}, onDismiss = { picking = false },
+        onCreate = { }, onDismiss = { picking = false },
     )
 }
 

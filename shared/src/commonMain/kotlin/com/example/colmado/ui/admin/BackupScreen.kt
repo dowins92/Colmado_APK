@@ -137,7 +137,7 @@ fun BackupScreen(session: Session, users: UserService, db: ColmadoDatabase, onBa
 
 /** Pide el PIN del usuario con el teclado numérico de la app. */
 @Composable
-private fun PinDialog(title: String, check: (String) -> Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
+internal fun PinDialog(title: String, check: (String) -> Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var errorKey by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }

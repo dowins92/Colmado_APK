@@ -123,7 +123,10 @@ private fun CountDetail(
             if (summary.shortageCents > 0) InfoLine("Faltante (al costo)", "-" + summary.shortageCents.money())
             if (summary.surplusCents > 0) InfoLine("Sobrante (al costo)", "+" + summary.surplusCents.money())
         }
-        Field("Buscar producto o código", query, { query = it })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("Buscar producto o código", query, { query = it }, Modifier.weight(1f))
+            ScanButton { query = it }
+        }
         ChoiceRow(null) {
             listOf("Todos", "Sin contar", "Con diferencia").forEachIndexed { i, label -> Choice(label, filter == i) { filter = i } }
         }
@@ -207,7 +210,10 @@ fun KardexScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {
         ChoiceRow("Ubicación") { locations.forEach { l -> Choice(l.name, locationId == l.id) { locationId = l.id } } }
         val product = products.firstOrNull { it.id == productId }
         if (product == null) {
-            Field("Buscar producto", query, { query = it })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field("Buscar producto o código", query, { query = it }, Modifier.weight(1f))
+                ScanButton { code -> products.firstOrNull { it.barcode == code }?.let { productId = it.id } ?: run { query = code } }
+            }
             val q = query.trim().lowercase()
             products.filter { q.isEmpty() || it.name.lowercase().contains(q) || (it.barcode ?: "").contains(q) }.take(40).forEach { p ->
                 Row(

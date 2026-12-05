@@ -76,3 +76,23 @@ class BackupTest {
         assertTrue(!ahead.full)
     }
 }
+
+class BackupPinTest {
+    @Test
+    fun soloConElPinDelAdministradorDeLaCopia() {
+        val device = "CLM-TEST-0000-0000-0000"
+        val file = File.createTempFile("colmado-pin", ".db").also { it.delete(); it.deleteOnExit() }
+        val driver = DatabaseDriverFactory("jdbc:sqlite:${file.absolutePath}").create()
+        val db = createDatabase(driver)
+        DatabaseSeeder.ensureDefaults(db, device)
+        UserService(db, device).createAdmin("Ana", "2468")
+        driver.close()
+        val s = DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { c ->
+            BackupInspector.inspect({ sql ->
+                c.createStatement().use { st -> st.executeQuery(sql).use { rs -> buildList { while (rs.next()) add((1..rs.metaData.columnCount).map { rs.getString(it) }) } } }
+            }, ColmadoDatabase.Schema.version).getOrThrow()
+        }
+        assertTrue(s.acceptsAdminPin("2468"))
+        assertTrue(!s.acceptsAdminPin("1234"))
+    }
+}

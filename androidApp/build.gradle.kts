@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -29,7 +30,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.colmado"
+        applicationId = "com.khronosdev.colmado"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
@@ -40,8 +41,24 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+    // Firma definitiva: la clave vive fuera del proyecto (~/.colmado-firma) y nunca se versiona.
+    // Debug y release firman igual: el código de dispositivo de las licencias depende de la firma.
+    val firma = File(System.getProperty("user.home"), ".colmado-firma/firma.properties")
+        .takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+    signingConfigs {
+        if (firma != null) create("colmado") {
+            storeFile = file(firma.getProperty("storeFile"))
+            storePassword = firma.getProperty("storePassword")
+            keyAlias = firma.getProperty("keyAlias")
+            keyPassword = firma.getProperty("keyPassword")
+        }
+    }
     buildTypes {
+        debug {
+            if (firma != null) signingConfig = signingConfigs.getByName("colmado")
+        }
         release {
+            if (firma != null) signingConfig = signingConfigs.getByName("colmado")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

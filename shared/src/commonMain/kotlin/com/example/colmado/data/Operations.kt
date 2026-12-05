@@ -11,7 +11,8 @@ enum class OperationKind(val title: String, val singular: String, val types: Lis
 }
 
 /** Una línea de la operación: cantidad en milésimas de la unidad; costo unitario en céntimos. */
-data class OperationLine(val productId: String, val qtyMilli: Long, val unitCostCents: Long = 0)
+/** Línea de una operación. [expiresOn] (aaaa-mm-dd): vencimiento del lote, solo en entradas. */
+data class OperationLine(val productId: String, val qtyMilli: Long, val unitCostCents: Long = 0, val expiresOn: String? = null)
 
 sealed interface OperationResult {
     /** [pending]: transferencia que queda pendiente de recibir. */
@@ -94,7 +95,7 @@ class OperationsService(
             type = type, userId = userId,
             lines = lines.map { l ->
                 val product = db.catalogQueries.selectProductById(l.productId).executeAsOne()
-                LineInput(l.productId, l.qtyMilli, unitPriceCents = if (isEntry) l.unitCostCents else 0, unitCostCents = if (isEntry) l.unitCostCents else product.cost_cents)
+                LineInput(l.productId, l.qtyMilli, unitPriceCents = if (isEntry) l.unitCostCents else 0, unitCostCents = if (isEntry) l.unitCostCents else product.cost_cents, expiresOn = if (isEntry) l.expiresOn else null)
             },
             fromLocationId = fromLocationId, toLocationId = toLocationId,
             partyId = partyId, reasonId = reasonId, notes = notes?.trim()?.ifBlank { null },

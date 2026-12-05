@@ -12,7 +12,12 @@ data class BackupSummary(
     val users: Long,
     /** Último documento registrado (venta, entrada…): da una idea de lo reciente que es la copia. */
     val lastActivity: Long?,
-)
+    // PIN del administrador de la copia: para restaurarla en un móvil nuevo hay que conocerlo
+    internal val adminPinHash: String = "",
+    internal val adminPinSalt: String = "",
+) {
+    fun acceptsAdminPin(pin: String): Boolean = adminPinHash.isNotEmpty() && PinHasher.hash(pin, adminPinSalt) == adminPinHash
+}
 
 /**
  * Comprueba que un archivo es una copia de Colmado que esta versión de la app puede abrir, y
@@ -34,13 +39,16 @@ object BackupInspector {
         if (version > appSchemaVersion) error("La copia es de una versión más nueva de Colmado. Actualiza la app antes de restaurarla.")
         val integrity = q.rows("PRAGMA quick_check").firstOrNull()?.firstOrNull()
         if (integrity != "ok") error("La copia está dañada y no se puede restaurar")
-        val admin = q.rows("SELECT name FROM app_user WHERE role = 'ADMIN' AND deleted_at IS NULL").firstOrNull()?.firstOrNull()
+        val adminRow = q.rows("SELECT name, pin_hash, pin_salt FROM app_user WHERE role = 'ADMIN' AND deleted_at IS NULL").firstOrNull()
+        val admin = adminRow?.firstOrNull()
             ?: error("La copia no tiene administrador: no se podría entrar después de restaurarla")
         fun count(sql: String) = q.rows(sql).firstOrNull()?.firstOrNull()?.toLongOrNull() ?: 0
         BackupSummary(
             schemaVersion = version,
             businessId = q.rows("SELECT value FROM setting WHERE key = '${SyncEngine.KEY_BUSINESS_ID}'").firstOrNull()?.firstOrNull(),
             adminName = admin,
+            adminPinHash = adminRow?.getOrNull(1) ?: "",
+            adminPinSalt = adminRow?.getOrNull(2) ?: "",
             products = count("SELECT COUNT(*) FROM product WHERE deleted_at IS NULL"),
             sales = count("SELECT COUNT(*) FROM document WHERE type = 'SALE' AND status = 'CONFIRMED'"),
             users = count("SELECT COUNT(*) FROM app_user WHERE deleted_at IS NULL"),

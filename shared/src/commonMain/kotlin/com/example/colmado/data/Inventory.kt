@@ -32,6 +32,8 @@ data class LineInput(
     val unitPriceCents: Long = 0,
     val unitCostCents: Long = 0,
     val discountCents: Long = 0,
+    /** Vencimiento del lote (aaaa-mm-dd), en entradas. */
+    val expiresOn: String? = null,
 )
 
 /**
@@ -113,7 +115,7 @@ class InventoryService(
                     val lineId = newId()
                     db.documentsQueries.insertLine(
                         lineId, docId, (index + 1).toLong(), line.productId, line.qtyMilli, line.unitPriceCents,
-                        line.unitCostCents, line.discountCents, lineTotal(line), now, deviceCode,
+                        line.unitCostCents, line.discountCents, lineTotal(line), now, deviceCode, line.expiresOn,
                     )
                     if (!pending) applyLine(input, docId, lineId, line, now)
                 }

@@ -76,6 +76,7 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
         notice?.let { Notice(it.first, it.second) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Field("Buscar por nombre o código", query, { query = it }, Modifier.weight(1f))
+            ScanButton { code -> all.firstOrNull { it.barcode == code }?.let { notice = null; editing = it.id } ?: run { query = code } }
             ActionButton("+ Nuevo", Modifier.width(110.dp)) { notice = null; editing = "new" }
         }
         if (all.isEmpty()) {
@@ -157,6 +158,9 @@ private fun ProductEditor(session: Session, db: ColmadoDatabase, deviceCode: Str
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("Código de barras", barcode, { barcode = it.filter(Char::isLetterOrDigit).take(20); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Number)
+                ScanButton("Apunta al código de barras del envase") { barcode = it.filter(Char::isLetterOrDigit).take(20); error = null }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("Stock mínimo", minStock, { minStock = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
             }
             ChoiceRow("Categoría") {
