@@ -54,6 +54,12 @@ import com.example.colmado.ui.admin.LocationsScreen
 import com.example.colmado.ui.admin.TaxesScreen
 import com.example.colmado.ui.admin.UsersAdminScreen
 import com.example.colmado.ui.admin.WarehouseConfigScreen
+import com.example.colmado.ui.admin.SyncDevicesScreen
+import com.example.colmado.ui.login.SetupChoiceScreen
+import com.example.colmado.ui.login.JoinBusinessScreen
+import com.example.colmado.platform.rememberShopGuest
+import com.example.colmado.platform.rememberShopHost
+import com.example.colmado.data.SyncEngine
 import com.example.colmado.ui.components.AdminIcon
 import com.example.colmado.ui.components.AdminIconArt
 import com.example.colmado.data.BusinessSettings
@@ -118,7 +124,7 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
     restore = { routes -> routes.map(Screen::fromRoute) },
 )
 
-private enum class AppStage { Splash, Activation, ClockError, AdminSetup, Login, Main }
+private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinBusiness, AdminSetup, Login, Main }
 
 @Composable
 @Preview
@@ -145,7 +151,7 @@ fun App() {
         fun stageFor(state: LicenseState) = when {
             state == LicenseState.NotActivated -> AppStage.Activation
             state is LicenseState.ClockTampered -> AppStage.ClockError
-            !users.hasAdmin() -> AppStage.AdminSetup
+            !users.hasAdmin() -> AppStage.SetupChoice
             session == null -> AppStage.Login
             else -> AppStage.Main
         }
@@ -179,6 +185,17 @@ fun App() {
                     AppStage.ClockError -> ClockTamperedScreen(
                         state = licenseState as? LicenseState.ClockTampered,
                         onRetry = { refresh(); stage = stageFor(licenseState) },
+                    )
+                    AppStage.SetupChoice -> SetupChoiceScreen(
+                        businessName = LicenseAccess(licenseState).license?.business,
+                        onImport = { stage = AppStage.JoinBusiness },
+                        onFromScratch = { stage = AppStage.AdminSetup },
+                    )
+                    AppStage.JoinBusiness -> JoinBusinessScreen(
+                        guest = rememberShopGuest(),
+                        // Ya hay usuarios (los de la dueña): la vendedora entra con su PIN
+                        onJoined = { refresh(); stage = stageFor(licenseState) },
+                        onBack = { stage = AppStage.SetupChoice },
                     )
                     AppStage.AdminSetup -> AdminSetupScreen(
                         businessName = LicenseAccess(licenseState).license?.business,
@@ -352,8 +369,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
     }
 
     fun openVentasFeature(feature: VentasFeature) {
-        if (session.isAdmin || !feature.adminOnly) push(Screen.VentaFeature(feature))
-        else deniedMessage = "«${feature.title}» es solo para el administrador."
+        push(Screen.VentaFeature(feature)) // toda el Área de Venta es para todos los usuarios
     }
 
     PlatformBackHandler(enabled = stack.size > 1) { pop() }
@@ -368,7 +384,6 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         })
         Screen.Venta -> VentasHomeScreen(
             userName = session.firstName,
-            isAllowed = { session.isAdmin || !it.adminOnly },
             showAlmacen = session.isAdmin,
             onOpenFeature = ::openVentasFeature,
             onOpenAlmacen = { openModule(LicenseModule.Almacen, fromWelcome = false) },
@@ -422,6 +437,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         } else if (screen is Screen.AdminPage) {
             when (screen.section) {
                 AdminSection.Users -> UsersAdminScreen(session, users, remember { users.salesAreasOf(session.user) }, onBack = ::pop)
+                AdminSection.Sync -> SyncDevicesScreen(remember { SyncEngine(db, deviceCode) }, rememberShopHost(), onBack = ::pop)
                 AdminSection.Currencies -> CurrenciesScreen(session, currencies, onBack = ::pop)
                 AdminSection.Taxes -> TaxesScreen(session, settings, onBack = ::pop)
                 AdminSection.Locations -> LocationsScreen(session, locations, onBack = ::pop)

@@ -15,15 +15,18 @@ import java.security.MessageDigest
  * Usa ANDROID_ID: es único por dispositivo y por clave de firma de la app (Android 8+), se mantiene
  * al reinstalar Colmado y cambia tras un restablecimiento de fábrica.
  */
-@SuppressLint("HardwareIds")
 @Composable
 actual fun rememberDeviceCode(): String {
     val context = LocalContext.current
-    return remember {
-        val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "desconocido"
-        val hash = MessageDigest.getInstance("SHA-256").digest("colmado:android:$androidId".toByteArray())
-        DeviceCode.fromHash(hash)
-    }
+    return remember { androidDeviceCode(context) }
+}
+
+/** Código de este dispositivo, también fuera de Compose (servicios). */
+@SuppressLint("HardwareIds")
+fun androidDeviceCode(context: android.content.Context): String {
+    val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "desconocido"
+    val hash = MessageDigest.getInstance("SHA-256").digest("colmado:android:$androidId".toByteArray())
+    return DeviceCode.fromHash(hash)
 }
 
 @Composable

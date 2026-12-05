@@ -49,6 +49,7 @@ import com.example.colmado.ui.theme.ColmadoColors
 /** Secciones del módulo Administración (solo administrador). */
 enum class AdminSection(val title: String, val description: String, val icon: AdminIcon) {
     Users("Usuarios y permisos", "Vendedores, permisos y áreas", AdminIcon.Users),
+    Sync("Sincronizar móviles", "Tienda abierta y vendedoras", AdminIcon.Sync),
     Currencies("Monedas y tasas", "Moneda base y tasas de cambio", AdminIcon.Currency),
     Taxes("Impuestos y recargos", "Recargo por transferencia", AdminIcon.Tax),
     Locations("Áreas y almacenes", "Ubicaciones de existencias", AdminIcon.Areas),

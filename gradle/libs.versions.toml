@@ -13,6 +13,7 @@ kotlin-wrappers = "2026.11.5"
 kotlinx-coroutines = "1.11.0"
 material3 = "1.13.0"
 qrose = "1.0.1"
+zxing-embedded = "4.3.0"
 sqldelight = "2.4.1"
 androidx-biometric = "1.4.0"
 
@@ -32,6 +33,7 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 kotlinx-coroutinesSwing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser", version.ref = "kotlin-wrappers" }
 qrose = { module = "io.github.alexzhirkevich:qrose", version.ref = "qrose" }
+zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxing-embedded" }
 sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "androidx-biometric" }
 sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }

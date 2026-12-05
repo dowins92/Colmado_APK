@@ -23,10 +23,13 @@ actual class DatabaseDriverFactory(private val context: Context) {
 
 private var instance: ColmadoDatabase? = null
 
+/** Base única del proceso; también la usan los servicios en segundo plano (sincronización). */
+@Synchronized
+fun androidDatabase(context: Context): ColmadoDatabase =
+    instance ?: createDatabase(DatabaseDriverFactory(context).create()).also { instance = it }
+
 @Composable
 actual fun rememberDatabase(): ColmadoDatabase {
     val context = LocalContext.current
-    return remember {
-        instance ?: createDatabase(DatabaseDriverFactory(context).create()).also { instance = it }
-    }
+    return remember { androidDatabase(context) }
 }

@@ -19,7 +19,12 @@ expect class DatabaseDriverFactory {
 @Composable
 expect fun rememberDatabase(): ColmadoDatabase
 
-fun createDatabase(driver: SqlDriver): ColmadoDatabase = ColmadoDatabase(driver)
+fun createDatabase(driver: SqlDriver): ColmadoDatabase = ColmadoDatabase(driver).also { drivers[it] = driver }
+
+/** Driver de cada base abierta: la sincronización lee y escribe filas de forma genérica. */
+private val drivers = HashMap<ColmadoDatabase, SqlDriver>()
+
+fun driverOf(db: ColmadoDatabase): SqlDriver = drivers[db] ?: error("Base de datos no abierta con createDatabase()")
 
 /** Identificadores globales (UUID): dos dispositivos nunca generan el mismo id, requisito para sincronizar. */
 @OptIn(ExperimentalUuidApi::class)

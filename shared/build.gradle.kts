@@ -59,6 +59,7 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.sqldelight.android)
             implementation(libs.androidx.biometric)
+            implementation(libs.zxing.embedded)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

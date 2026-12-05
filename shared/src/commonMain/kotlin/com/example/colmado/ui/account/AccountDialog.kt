@@ -47,6 +47,10 @@ import com.example.colmado.session.Session
 import com.example.colmado.ui.components.Chevron
 import com.example.colmado.ui.components.PowerIcon
 import com.example.colmado.ui.theme.ColmadoColors
+import com.example.colmado.platform.ShopGuestController
+import com.example.colmado.platform.ShopGuestStatus
+import com.example.colmado.platform.rememberShopGuest
+import com.example.colmado.platform.formatDateTime
 
 /** Abre el menú de usuario desde el icono de la cabecera (lo provee la navegación de la app). */
 val LocalOpenUserMenu = compositionLocalOf<(() -> Unit)?> { null }
@@ -131,6 +135,11 @@ fun AccountDialog(session: Session, actions: AccountActions, onDismiss: () -> Un
                                 colors = SwitchDefaults.colors(checkedTrackColor = ColmadoColors.Blue),
                             )
                         }
+                    }
+                    // Móvil de la vendedora: enlace con la tienda abierta en el móvil de la dueña
+                    if (!session.isAdmin) {
+                        val guest = rememberShopGuest()
+                        if (guest != null) ShopLinkRow(guest)
                     }
                     MenuRow("Cambiar mi PIN") { notice = null; panel = Panel.ChangePin }
                     if (actions.salesAreas.size > 1) MenuRow("Cambiar de área de venta") { notice = null; panel = Panel.ChangeArea }
@@ -251,4 +260,33 @@ fun FingerprintIcon(modifier: Modifier = Modifier, color: Color = ColmadoColors.
         drawLine(color, Offset(cx + r, yMid), Offset(cx + r, yMid + s * drop * 0.7f), w, StrokeCap.Round)
     }
     drawLine(color, Offset(cx, top + s * 0.40f), Offset(cx, top + s * 0.78f), w, StrokeCap.Round)
+}
+
+/** Estado del enlace con la tienda y botón para escanear el código del día. */
+@Composable
+private fun ShopLinkRow(guest: ShopGuestController) {
+    val status = guest.state.value.status
+    val (text, color) = when (status) {
+        is ShopGuestStatus.Connected -> "Al día · última actualización ${formatDateTime(status.lastSync).substringAfter(' ')}" to Success
+        is ShopGuestStatus.Joined -> "Datos importados" to Success
+        is ShopGuestStatus.Working -> status.step to Muted
+        is ShopGuestStatus.Reconnecting -> status.message to Danger
+        is ShopGuestStatus.Failed -> status.message to Danger
+        ShopGuestStatus.Idle -> "Sin enlazar: escanea el código de la tienda abierta" to Muted
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColmadoColors.Background).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Enlace con la tienda", color = ColmadoColors.NavyText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = color, fontSize = 13.sp)
+        if (status !is ShopGuestStatus.Connected && status !is ShopGuestStatus.Working) {
+            Text(
+                "Escanear código de la tienda",
+                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(ColmadoColors.Blue)
+                    .clickable { guest.scanAndConnect() }.padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+    }
 }

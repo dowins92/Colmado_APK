@@ -63,6 +63,8 @@ class SyncEngine(
     private val deviceCode: String,
     private val clock: () -> Long = ::nowMillis,
 ) {
+    constructor(db: ColmadoDatabase, deviceCode: String) : this(driverOf(db), db, deviceCode)
+
     private enum class Kind { LWW, IMMUTABLE, DOCUMENT }
 
     private class Spec(val name: String, val key: String, val kind: Kind, val orderBy: String)
@@ -111,6 +113,13 @@ class SyncEngine(
     }
 
     fun receivedFrom(peer: String): Long = db.syncQueries.receivedFrom(peer).executeAsOneOrNull() ?: 0
+
+    /** Último cambio registrado en este dispositivo. */
+    fun currentSeq(): Long = db.syncQueries.maxSeq().executeAsOne()
+
+    fun devices() = db.syncQueries.selectDevices().executeAsList()
+    fun peers() = db.syncQueries.selectPeers().executeAsList()
+    fun openConflicts() = db.syncQueries.openConflicts().executeAsList()
 
     // ------------------------------------------------------------ Exportar
 

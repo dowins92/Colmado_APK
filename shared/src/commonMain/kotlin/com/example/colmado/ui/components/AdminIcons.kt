@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.example.colmado.ui.theme.ColmadoColors
 
 /** Iconos de las secciones de Administración. */
-enum class AdminIcon { Users, Currency, Tax, Areas, License, Audit, WarehouseConfig }
+enum class AdminIcon { Users, Sync, Currency, Tax, Areas, License, Audit, WarehouseConfig }
 
 private val Green = Color(0xFF1FA34A)
 private val Gold = Color(0xFFF4B400)
@@ -25,6 +25,7 @@ fun AdminIconArt(icon: AdminIcon, modifier: Modifier = Modifier) {
     when (icon) {
         AdminIcon.Users -> VentasIconArt(VentasIcon.Clients, modifier)
         AdminIcon.Areas -> VentasIconArt(VentasIcon.Almacen, modifier)
+        AdminIcon.Sync -> AlmacenGroupIcon(AlmacenIcon.Transfer, modifier)
         AdminIcon.Audit -> AlmacenGroupIcon(AlmacenIcon.Audit, modifier)
         AdminIcon.WarehouseConfig -> AlmacenGroupIcon(AlmacenIcon.Gear, modifier)
         AdminIcon.Currency -> CurrencyArt(modifier)
