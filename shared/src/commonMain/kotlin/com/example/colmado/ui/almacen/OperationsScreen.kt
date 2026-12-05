@@ -127,7 +127,7 @@ private fun route(d: Document, ops: OperationsService): String = when {
 }
 
 @Composable
-private fun StatusChip(status: String, modifier: Modifier = Modifier) {
+internal fun StatusChip(status: String, modifier: Modifier = Modifier) {
     val (text, color) = when (status) {
         "DRAFT" -> "Pendiente" to Warning
         "CANCELLED" -> "Anulado" to Danger
@@ -282,7 +282,7 @@ private fun LineEditor(l: EditLine, isEntry: Boolean, origin: String?, ops: Oper
 
 /** Elegir un producto (con sus existencias en el origen); en las entradas, también crear uno nuevo. */
 @Composable
-private fun ProductPicker(
+internal fun ProductPicker(
     ops: OperationsService,
     db: ColmadoDatabase,
     deviceCode: String,

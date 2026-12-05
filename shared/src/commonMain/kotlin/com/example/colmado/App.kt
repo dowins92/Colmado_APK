@@ -60,6 +60,12 @@ import com.example.colmado.ui.ventas.SalesScreen
 import com.example.colmado.ui.ventas.ReturnsScreen
 import com.example.colmado.ui.almacen.InventoryScreen
 import com.example.colmado.ui.almacen.OperationsScreen
+import com.example.colmado.ui.almacen.SuppliersScreen
+import com.example.colmado.ui.almacen.PurchaseOrdersScreen
+import com.example.colmado.ui.almacen.StockCountScreen
+import com.example.colmado.ui.almacen.KardexScreen
+import com.example.colmado.ui.almacen.ReportsScreen
+import com.example.colmado.ui.almacen.AlertsScreen
 import com.example.colmado.data.OperationKind
 import com.example.colmado.ui.login.SetupChoiceScreen
 import com.example.colmado.ui.login.JoinBusinessScreen
@@ -438,6 +444,14 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 AlmacenFeature.Entradas -> OperationsScreen(OperationKind.Entradas, session, db, deviceCode, onBack = ::pop)
                 AlmacenFeature.Salidas -> OperationsScreen(OperationKind.Salidas, session, db, deviceCode, onBack = ::pop)
                 AlmacenFeature.Transferencias -> OperationsScreen(OperationKind.Transferencias, session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Proveedores -> SuppliersScreen(session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.OrdenesCompra -> PurchaseOrdersScreen(session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.ConteoFisico -> StockCountScreen(session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Auditoria -> KardexScreen(db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Reportes -> ReportsScreen(db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Alertas -> AlertsScreen(db, deviceCode, onBack = ::pop) { f ->
+                    push(Screen.Feature(AlmacenGroup.entries.first { f in it.features }, f))
+                }
                 else -> PlaceholderScreen(
                     title = screen.feature.title,
                     accent = ColmadoColors.Orange,

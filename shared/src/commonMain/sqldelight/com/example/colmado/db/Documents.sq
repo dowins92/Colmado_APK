@@ -53,7 +53,9 @@ CREATE TABLE document (
     -- v2: recargo total cobrado al cliente (p. ej. por pagar con transferencia); ya incluido en total_cents
     surcharge_cents INTEGER NOT NULL DEFAULT 0,
     -- v4: motivo de ajuste elegido del nomenclador (el texto libre sigue en reason)
-    reason_id TEXT REFERENCES adjustment_reason(id)
+    reason_id TEXT REFERENCES adjustment_reason(id),
+    -- v6: orden de compra que recibe esta entrada
+    purchase_order_id TEXT REFERENCES purchase_order(id)
 );
 
 -- Numeración única por tipo y dispositivo (al sincronizar, varios dispositivos numeran en paralelo)
@@ -221,3 +223,26 @@ WHERE type = 'SALE_RETURN' AND status IN ('CONFIRMED', 'CANCELLED') AND deleted_
   AND created_at >= :fromMillis AND created_at < :toMillis
   AND (:locationId IS NULL OR location_to_id = :locationId)
 ORDER BY created_at DESC;
+
+-- Enlaza una entrada con la orden de compra que recibe
+setPurchaseOrder:
+UPDATE document SET purchase_order_id = :orderId, updated_at = :now WHERE id = :id;
+
+-- Compras recibidas de un proveedor
+purchasesOfSupplier:
+SELECT * FROM document WHERE party_id = ? AND type IN ('PURCHASE', 'RECEIPT') AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ?;
+
+-- Líneas de documentos confirmados de un período, con su tipo (reportes)
+confirmedLinesBetween:
+SELECT document.type, document.location_from_id, document.location_to_id, document_line.product_id, document_line.qty_milli,
+       document_line.unit_cost_cents, document_line.unit_price_cents, document_line.total_cents
+FROM document_line
+JOIN document ON document.id = document_line.document_id
+WHERE document.status = 'CONFIRMED' AND document.deleted_at IS NULL
+  AND document.created_at >= :fromMillis AND document.created_at < :toMillis;
+
+updateParty:
+UPDATE party SET name = :name, phone = :phone, notes = :notes, updated_at = :now WHERE id = :id;
+
+softDeleteParty:
+UPDATE party SET deleted_at = :now, updated_at = :now WHERE id = :id;

@@ -1,0 +1,63 @@
+-- Órdenes de compra a proveedores: se reciben (total o parcialmente) con entradas al almacén
+CREATE TABLE purchase_order (
+    id TEXT NOT NULL PRIMARY KEY,
+    number INTEGER NOT NULL,                    -- consecutivo por dispositivo (OC-01-0001)
+    supplier_id TEXT REFERENCES party(id),
+    location_id TEXT NOT NULL REFERENCES location(id), -- dónde se recibirá
+    status TEXT NOT NULL CHECK (status IN ('OPEN', 'PARTIAL', 'RECEIVED', 'CANCELLED')),
+    expected_on TEXT,                           -- fecha prevista (aaaa-mm-dd), opcional
+    notes TEXT,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX purchase_order_number ON purchase_order(origin_device, number);
+
+CREATE TABLE purchase_order_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES purchase_order(id),
+    line_no INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES product(id),
+    qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+    unit_cost_cents INTEGER NOT NULL DEFAULT 0,
+    received_milli INTEGER NOT NULL DEFAULT 0,  -- lo ya recibido
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX purchase_order_line_order ON purchase_order_line(order_id);
+
+insertOrder:
+INSERT INTO purchase_order(id, number, supplier_id, location_id, status, expected_on, notes, user_id, created_at, updated_at, deleted_at, origin_device)
+VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, NULL, ?);
+
+insertOrderLine:
+INSERT INTO purchase_order_line(id, order_id, line_no, product_id, qty_milli, unit_cost_cents, received_milli, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?);
+
+orders:
+SELECT * FROM purchase_order WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT ?;
+
+ordersOfSupplier:
+SELECT * FROM purchase_order WHERE supplier_id = ? AND deleted_at IS NULL ORDER BY created_at DESC;
+
+orderById:
+SELECT * FROM purchase_order WHERE id = ?;
+
+orderLines:
+SELECT purchase_order_line.*, product.name AS product_name, unit.abbreviation AS unit_abbr, unit.allows_decimals AS unit_decimals
+FROM purchase_order_line
+JOIN product ON product.id = purchase_order_line.product_id
+JOIN unit ON unit.id = product.unit_id
+WHERE purchase_order_line.order_id = ?
+ORDER BY purchase_order_line.line_no;
+
+addReceived:
+UPDATE purchase_order_line SET received_milli = received_milli + :qty, updated_at = :now WHERE id = :id;
+
+setOrderStatus:
+UPDATE purchase_order SET status = :status, updated_at = :now WHERE id = :id;

@@ -1,0 +1,62 @@
+-- Conteos físicos: se guarda lo que dice el sistema al abrir, se anota lo contado y al cerrar
+-- las diferencias se ajustan con un documento de conteo físico (CFI)
+CREATE TABLE stock_count (
+    id TEXT NOT NULL PRIMARY KEY,
+    location_id TEXT NOT NULL REFERENCES location(id),
+    status TEXT NOT NULL CHECK (status IN ('OPEN', 'CLOSED', 'CANCELLED')),
+    document_id TEXT REFERENCES document(id),   -- el ajuste generado al cerrar
+    notes TEXT,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE TABLE stock_count_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    count_id TEXT NOT NULL REFERENCES stock_count(id),
+    product_id TEXT NOT NULL REFERENCES product(id),
+    system_milli INTEGER NOT NULL,              -- existencia según el sistema al abrir el conteo
+    counted_milli INTEGER,                      -- lo contado (null = aún sin contar)
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX stock_count_line_product ON stock_count_line(count_id, product_id);
+
+insertCount:
+INSERT INTO stock_count(id, location_id, status, document_id, notes, user_id, created_at, updated_at, closed_at, origin_device)
+VALUES (?, ?, 'OPEN', NULL, ?, ?, ?, ?, NULL, ?);
+
+insertCountLine:
+INSERT INTO stock_count_line(id, count_id, product_id, system_milli, counted_milli, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, NULL, ?, ?, ?);
+
+counts:
+SELECT * FROM stock_count ORDER BY created_at DESC LIMIT ?;
+
+countById:
+SELECT * FROM stock_count WHERE id = ?;
+
+openCountAt:
+SELECT * FROM stock_count WHERE location_id = ? AND status = 'OPEN';
+
+countLines:
+SELECT stock_count_line.*, product.name AS product_name, product.cost_cents AS cost_cents, product.barcode AS barcode,
+       unit.abbreviation AS unit_abbr, unit.allows_decimals AS unit_decimals
+FROM stock_count_line
+JOIN product ON product.id = stock_count_line.product_id
+JOIN unit ON unit.id = product.unit_id
+WHERE stock_count_line.count_id = ?
+ORDER BY product.name;
+
+setCounted:
+UPDATE stock_count_line SET counted_milli = :counted, updated_at = :now WHERE id = :id;
+
+closeCount:
+UPDATE stock_count SET status = 'CLOSED', document_id = :documentId, closed_at = :now, updated_at = :now WHERE id = :id AND status = 'OPEN';
+
+cancelCount:
+UPDATE stock_count SET status = 'CANCELLED', closed_at = :now, updated_at = :now WHERE id = :id AND status = 'OPEN';

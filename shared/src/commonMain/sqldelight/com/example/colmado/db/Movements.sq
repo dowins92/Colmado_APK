@@ -39,3 +39,13 @@ SELECT * FROM inventory_movement WHERE document_id = ? ORDER BY created_at, id;
 -- Kardex: historial de un producto en una ubicación
 ofProduct:
 SELECT * FROM inventory_movement WHERE product_id = ? AND location_id = ? ORDER BY created_at DESC LIMIT ?;
+
+-- Kardex con el documento de cada movimiento
+kardex:
+SELECT inventory_movement.*, document.type AS doc_type, document.number AS doc_number, document.origin_device AS doc_device,
+       document.status AS doc_status
+FROM inventory_movement
+JOIN document ON document.id = inventory_movement.document_id
+WHERE inventory_movement.product_id = :productId AND inventory_movement.location_id = :locationId
+ORDER BY inventory_movement.created_at DESC, inventory_movement.id DESC
+LIMIT :limit;

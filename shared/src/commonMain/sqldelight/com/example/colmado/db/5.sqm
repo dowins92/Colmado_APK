@@ -1,0 +1,105 @@
+-- Migración 5 → 6: órdenes de compra, conteos físicos y el enlace de una entrada con su orden.
+
+-- Órdenes de compra a proveedores: se reciben (total o parcialmente) con entradas al almacén
+CREATE TABLE purchase_order (
+    id TEXT NOT NULL PRIMARY KEY,
+    number INTEGER NOT NULL,                    -- consecutivo por dispositivo (OC-01-0001)
+    supplier_id TEXT REFERENCES party(id),
+    location_id TEXT NOT NULL REFERENCES location(id), -- dónde se recibirá
+    status TEXT NOT NULL CHECK (status IN ('OPEN', 'PARTIAL', 'RECEIVED', 'CANCELLED')),
+    expected_on TEXT,                           -- fecha prevista (aaaa-mm-dd), opcional
+    notes TEXT,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX purchase_order_number ON purchase_order(origin_device, number);
+
+CREATE TABLE purchase_order_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES purchase_order(id),
+    line_no INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES product(id),
+    qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+    unit_cost_cents INTEGER NOT NULL DEFAULT 0,
+    received_milli INTEGER NOT NULL DEFAULT 0,  -- lo ya recibido
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX purchase_order_line_order ON purchase_order_line(order_id);
+
+-- Conteos físicos: se guarda lo que dice el sistema al abrir, se anota lo contado y al cerrar
+-- las diferencias se ajustan con un documento de conteo físico (CFI)
+CREATE TABLE stock_count (
+    id TEXT NOT NULL PRIMARY KEY,
+    location_id TEXT NOT NULL REFERENCES location(id),
+    status TEXT NOT NULL CHECK (status IN ('OPEN', 'CLOSED', 'CANCELLED')),
+    document_id TEXT REFERENCES document(id),   -- el ajuste generado al cerrar
+    notes TEXT,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+CREATE TABLE stock_count_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    count_id TEXT NOT NULL REFERENCES stock_count(id),
+    product_id TEXT NOT NULL REFERENCES product(id),
+    system_milli INTEGER NOT NULL,              -- existencia según el sistema al abrir el conteo
+    counted_milli INTEGER,                      -- lo contado (null = aún sin contar)
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX stock_count_line_product ON stock_count_line(count_id, product_id);
+
+ALTER TABLE document ADD COLUMN purchase_order_id TEXT REFERENCES purchase_order(id);
+
+CREATE TRIGGER purchase_order_sync_insert AFTER INSERT ON purchase_order
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order', new.id);
+END;
+
+CREATE TRIGGER purchase_order_sync_update AFTER UPDATE ON purchase_order
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order', new.id);
+END;
+
+CREATE TRIGGER purchase_order_line_sync_insert AFTER INSERT ON purchase_order_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order_line', new.id);
+END;
+
+CREATE TRIGGER purchase_order_line_sync_update AFTER UPDATE ON purchase_order_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order_line', new.id);
+END;
+
+CREATE TRIGGER stock_count_sync_insert AFTER INSERT ON stock_count
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count', new.id);
+END;
+
+CREATE TRIGGER stock_count_sync_update AFTER UPDATE ON stock_count
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count', new.id);
+END;
+
+CREATE TRIGGER stock_count_line_sync_insert AFTER INSERT ON stock_count_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count_line', new.id);
+END;
+
+CREATE TRIGGER stock_count_line_sync_update AFTER UPDATE ON stock_count_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count_line', new.id);
+END;
+

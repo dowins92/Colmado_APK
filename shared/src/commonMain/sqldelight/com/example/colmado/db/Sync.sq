@@ -267,3 +267,46 @@ INSERT INTO device(code, number, name, created_at, updated_at, origin_device) VA
 
 renameDevice:
 UPDATE device SET name = ?, updated_at = ? WHERE code = ?;
+
+-- v6: órdenes de compra y conteos físicos
+
+CREATE TRIGGER purchase_order_sync_insert AFTER INSERT ON purchase_order
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order', new.id);
+END;
+
+CREATE TRIGGER purchase_order_sync_update AFTER UPDATE ON purchase_order
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order', new.id);
+END;
+
+CREATE TRIGGER purchase_order_line_sync_insert AFTER INSERT ON purchase_order_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order_line', new.id);
+END;
+
+CREATE TRIGGER purchase_order_line_sync_update AFTER UPDATE ON purchase_order_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('purchase_order_line', new.id);
+END;
+
+CREATE TRIGGER stock_count_sync_insert AFTER INSERT ON stock_count
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count', new.id);
+END;
+
+CREATE TRIGGER stock_count_sync_update AFTER UPDATE ON stock_count
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count', new.id);
+END;
+
+CREATE TRIGGER stock_count_line_sync_insert AFTER INSERT ON stock_count_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count_line', new.id);
+END;
+
+CREATE TRIGGER stock_count_line_sync_update AFTER UPDATE ON stock_count_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count_line', new.id);
+END;
+
