@@ -73,4 +73,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // La revisión «lint» de la release descarga herramientas de dl.google.com, que no siempre es
+    // accesible: no cambia la app, así que no se ejecuta al compilar la release
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }

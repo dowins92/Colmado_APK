@@ -69,12 +69,10 @@ fun WelcomeScreen(onModuleSelected: (Module) -> Unit, showAdmin: Boolean = false
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(ColmadoColors.Background, ColmadoColors.BackgroundBottom)))
     ) {
-        // Ocupa al menos toda la pantalla (el pie queda abajo) y hace scroll si no cabe
+        // Ocupa justo la pantalla: si no cabe, todo se reduce en proporción (el pie siempre queda abajo)
+        com.example.colmado.ui.components.FitToScreen(Modifier.fillMaxSize()) {
         Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .fillMaxWidth()
-                .heightIn(min = maxHeight),
+            Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BrandHeader()
@@ -140,6 +138,7 @@ fun WelcomeScreen(onModuleSelected: (Module) -> Unit, showAdmin: Boolean = false
                     .height(160.dp)
             )
             Box(Modifier.fillMaxWidth().background(ColmadoColors.Navy).navigationBarsPadding())
+        }
         }
     }
 }
