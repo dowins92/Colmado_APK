@@ -487,6 +487,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 AdminSection.Audit -> AuditScreen(db, onBack = ::pop)
                 AdminSection.WarehouseConfig -> WarehouseConfigScreen(session, warehouse, onBack = ::pop)
                 AdminSection.Backup -> com.example.colmado.ui.admin.BackupScreen(session, users, db, onBack = ::pop)
+                AdminSection.Reset -> com.example.colmado.ui.admin.ResetScreen(session, users, onBack = ::pop)
             }
         } else {
             AdminHomeScreen(

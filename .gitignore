@@ -26,3 +26,6 @@ clave_privada*
 *.jks
 *.keystore
 firma.properties
+
+# APK para entregar a clientes
+entrega/

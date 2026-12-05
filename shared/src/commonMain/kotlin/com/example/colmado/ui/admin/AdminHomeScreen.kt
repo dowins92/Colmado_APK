@@ -57,6 +57,7 @@ enum class AdminSection(val title: String, val description: String, val icon: Ad
     Audit("Auditoría", "Quién hizo qué y cuándo", AdminIcon.Audit),
     WarehouseConfig("Config. de almacén", "Unidades, categorías y reglas", AdminIcon.WarehouseConfig),
     Backup("Copia de seguridad", "Exportar y restaurar los datos", AdminIcon.Backup),
+    Reset("Reiniciar la app", "Borrar todo y empezar de cero", AdminIcon.Reset),
 }
 
 @Composable

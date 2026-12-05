@@ -79,10 +79,7 @@ private class AndroidBackups(private val context: Context) : DatabaseBackups {
         // Nada debe escribir en la base mientras se cambia
         runCatching { ShopHostService.close(context) }
         runCatching { ShopGuestService.stop(context) }
-        // Por si acaso: se guarda la base actual antes de reemplazarla (se conservan las 3 últimas)
-        val safety = File(context.filesDir, "respaldos-automaticos").apply { mkdirs() }
-        copyLiveDatabase(File(safety, "antes-de-restaurar-${nowMillis()}.db"))
-        safety.listFiles()?.sortedByDescending { it.name }?.drop(3)?.forEach { it.delete() }
+        saveSafetyCopy("antes-de-restaurar")
 
         closeAndroidDatabase()
         val target = context.getDatabasePath(DB_NAME)
@@ -90,6 +87,26 @@ private class AndroidBackups(private val context: Context) : DatabaseBackups {
         source.copyTo(target, overwrite = true)
         source.delete()
         restartApp()
+    }
+
+    override fun resetAll(): Result<Unit> = runCatching {
+        runCatching { ShopHostService.close(context) }
+        runCatching { ShopGuestService.stop(context) }
+        saveSafetyCopy("antes-de-reiniciar")
+        closeAndroidDatabase()
+        val target = context.getDatabasePath(DB_NAME)
+        (listOf("", "-wal", "-shm", "-journal")).forEach { File(target.path + it).delete() }
+        // Lo que depende de los datos del negocio también se olvida (enlace con la tienda, huella);
+        // la licencia y la impresora elegida son del móvil y se conservan
+        listOf("colmado_enlace", "colmado_huella").forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        restartApp()
+    }
+
+    /** Copia automática de la base actual antes de cambiarla (se conservan las 3 últimas). */
+    private fun saveSafetyCopy(prefix: String) {
+        val safety = File(context.filesDir, "respaldos-automaticos").apply { mkdirs() }
+        copyLiveDatabase(File(safety, "$prefix-${nowMillis()}.db"))
+        safety.listFiles()?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
     }
 
     /** Copia coherente de la base en uso (sin cerrarla). */

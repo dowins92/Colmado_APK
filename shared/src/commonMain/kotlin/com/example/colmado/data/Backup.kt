@@ -86,6 +86,12 @@ interface DatabaseBackups {
 
     /** Restaura la copia elegida con [pick]. Si sale bien, la app se reinicia y no vuelve. */
     fun restorePicked(): Result<Unit>
+
+    /**
+     * Deja Colmado como recién instalada: borra la base de datos (antes guarda una copia automática)
+     * y el enlace con la tienda, y reinicia la app. La licencia de este móvil se conserva.
+     */
+    fun resetAll(): Result<Unit>
 }
 
 @Composable
@@ -99,4 +105,5 @@ object UnsupportedBackups : DatabaseBackups {
     override fun share(backup: ExportedBackup) = Unit
     override fun pick(onPicked: (Result<BackupSummary>) -> Unit) = onPicked(no)
     override fun restorePicked(): Result<Unit> = no
+    override fun resetAll(): Result<Unit> = no
 }
