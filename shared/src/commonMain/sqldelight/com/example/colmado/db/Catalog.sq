@@ -95,3 +95,25 @@ UPDATE category SET deleted_at = :now, updated_at = :now WHERE id = :id;
 
 productsInCategory:
 SELECT COUNT(*) FROM product WHERE category_id = ? AND deleted_at IS NULL;
+
+-- Catálogo completo para Almacén: con categoría y unidad, activos primero
+productsFull:
+SELECT product.*, category.name AS category_name, unit.name AS unit_name, unit.abbreviation AS unit_abbr,
+       unit.allows_decimals AS unit_decimals
+FROM product
+JOIN unit ON unit.id = product.unit_id
+LEFT JOIN category ON category.id = product.category_id
+WHERE product.deleted_at IS NULL
+ORDER BY product.active DESC, product.name;
+
+updateProduct:
+UPDATE product SET name = :name, category_id = :categoryId, unit_id = :unitId, barcode = :barcode,
+       cost_cents = :cost, price_cents = :price, min_stock_milli = :minStock, favorite = :favorite,
+       image_path = :imagePath, updated_at = :now
+WHERE id = :id;
+
+setProductActive:
+UPDATE product SET active = ?, updated_at = ? WHERE id = ?;
+
+updateCost:
+UPDATE product SET cost_cents = ?, updated_at = ? WHERE id = ?;

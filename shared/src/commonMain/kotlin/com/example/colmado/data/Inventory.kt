@@ -86,7 +86,11 @@ class InventoryService(
     /** Si es false (por defecto), no se puede dejar una existencia en negativo. */
     private val allowNegativeStock: () -> Boolean = { false },
 ) {
-    fun post(input: DocumentInput): PostResult {
+    /**
+     * Registra y confirma el documento. Con [pending] (transferencias que exigen confirmación) queda
+     * como borrador «pendiente de recibir»: guarda las líneas pero no mueve existencias hasta [confirmPending].
+     */
+    fun post(input: DocumentInput, pending: Boolean = false): PostResult {
         validate(input)?.let { return PostResult.Invalid(it) }
         return try {
             db.transactionWithResult {
@@ -111,7 +115,7 @@ class InventoryService(
                         lineId, docId, (index + 1).toLong(), line.productId, line.qtyMilli, line.unitPriceCents,
                         line.unitCostCents, line.discountCents, lineTotal(line), now, deviceCode,
                     )
-                    applyLine(input, docId, lineId, line, now)
+                    if (!pending) applyLine(input, docId, lineId, line, now)
                 }
                 input.payments.forEach { p ->
                     db.documentsQueries.insertPayment(
@@ -119,7 +123,7 @@ class InventoryService(
                         p.currencyCode, p.rateMicro, p.amountCurrencyCents, p.surchargeCents,
                     )
                 }
-                db.documentsQueries.markConfirmed(now, docId)
+                if (!pending) db.documentsQueries.markConfirmed(now, docId)
                 PostResult.Posted(docId, number)
             }
         } catch (e: StockShortage) {
@@ -133,6 +137,15 @@ class InventoryService(
      */
     fun cancel(documentId: String, userId: String, reason: String): PostResult {
         val doc = db.documentsQueries.selectDocument(documentId).executeAsOneOrNull() ?: return PostResult.Invalid("El documento no existe")
+        if (doc.status == "DRAFT") {
+            if (reason.isBlank()) return PostResult.Invalid("Indica el motivo")
+            val now = clock()
+            db.transaction {
+                db.documentsQueries.markDraftCancelled(now, userId, reason, documentId)
+                db.auditQueries.insert(newId(), now, userId, "DOCUMENT_CANCELLED", "document", documentId, reason, deviceCode)
+            }
+            return PostResult.Posted(documentId, doc.number)
+        }
         if (doc.status != "CONFIRMED") return PostResult.Invalid("Solo se pueden anular documentos confirmados")
         if (reason.isBlank()) return PostResult.Invalid("Indica el motivo de la anulación")
         return try {
@@ -143,6 +156,30 @@ class InventoryService(
                 }
                 db.documentsQueries.markCancelled(now, userId, reason, documentId)
                 db.auditQueries.insert(newId(), now, userId, "DOCUMENT_CANCELLED", "document", documentId, reason, deviceCode)
+                PostResult.Posted(documentId, doc.number)
+            }
+        } catch (e: StockShortage) {
+            e.result
+        }
+    }
+
+    /**
+     * Confirma la recepción de un documento pendiente (transferencia): mueve ahora las existencias,
+     * con el usuario que recibe, y lo marca como confirmado.
+     */
+    fun confirmPending(documentId: String, userId: String): PostResult {
+        val doc = db.documentsQueries.selectDocument(documentId).executeAsOneOrNull() ?: return PostResult.Invalid("El documento no existe")
+        if (doc.status != "DRAFT") return PostResult.Invalid("Este documento ya no está pendiente")
+        val type = DocumentType.valueOf(doc.type)
+        val input = DocumentInput(type, userId, emptyList(), fromLocationId = doc.location_from_id, toLocationId = doc.location_to_id)
+        return try {
+            db.transactionWithResult {
+                val now = clock()
+                db.documentsQueries.linesOf(documentId).executeAsList().forEach { l ->
+                    applyLine(input, documentId, l.id, LineInput(l.product_id, l.qty_milli), now)
+                }
+                db.documentsQueries.markConfirmed(now, documentId)
+                db.auditQueries.insert(newId(), now, userId, "DOCUMENT_RECEIVED", "document", documentId, null, deviceCode)
                 PostResult.Posted(documentId, doc.number)
             }
         } catch (e: StockShortage) {

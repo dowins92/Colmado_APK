@@ -227,7 +227,9 @@ class WarehouseSettings(
         return null
     }
 
-    fun format(type: DocumentType, number: Long): String = "${prefix(type)}-${number.toString().padStart(4, '0')}"
+    /** «ENT-0001», o «ENT-02-0001» si se indica el número corto del dispositivo que lo hizo. */
+    fun format(type: DocumentType, number: Long, deviceNumber: Long? = null): String =
+        prefix(type) + (deviceNumber?.let { "-" + it.toString().padStart(2, '0') } ?: "") + "-" + number.toString().padStart(4, '0')
 
     // ------------------------------------------------------------
 

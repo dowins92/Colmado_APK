@@ -113,7 +113,7 @@ fun CartPanel(vm: MostradorViewModel, modifier: Modifier = Modifier, onClose: ((
                 items(vm.cart, key = { it.product.id }) { line ->
                     CartLineRow(
                         line,
-                        canIncrease = line.qty < line.product.stock,
+                        canIncrease = vm.canIncrease(line),
                         onIncrease = { vm.add(line.product) },
                         onDecrease = { vm.decrement(line.product) },
                         onRemove = { vm.remove(line.product) },
@@ -231,6 +231,8 @@ private fun ChargeSection(vm: MostradorViewModel) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             TotalRow("Subtotal", vm.subtotal.money())
             if (vm.discount > 0) TotalRow("Descuento (${vm.discountPct} %)", "-" + vm.discount.money(), Danger)
+            // Recargo por pagar con transferencia: lo paga el cliente y va aparte en el comprobante
+            if (vm.surcharge > 0) TotalRow("Recargo por transferencia (${vm.surchargePct} %)", "+" + vm.surcharge.money(), Color(0xFFE08A00))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                 Text("Total", color = ColmadoColors.NavyText, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 Text(vm.total.money(), color = ColmadoColors.Blue, fontSize = 26.sp, fontWeight = FontWeight.Black)
@@ -300,7 +302,8 @@ private fun CashInput(vm: MostradorViewModel) {
     // Atajos de importe
     if (vm.payment == PaymentMethod.Efectivo && vm.total > 0) {
         val total = vm.total
-        val quick = (listOf(total) + listOf(500L, 1000L, 2000L, 5000L).filter { it > total }).distinct().take(4)
+        // Billetes de CUP (100, 200, 500, 1000, 2000 y 5000 pesos) mayores que el total
+        val quick = (listOf(total) + listOf(10_000L, 20_000L, 50_000L, 100_000L, 200_000L, 500_000L).filter { it > total }).distinct().take(4)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             quick.forEach { amount ->
                 MiniChip(if (amount == total) "Exacto" else amount.money(), false, Success) {
@@ -408,6 +411,7 @@ fun SaleCompletedDialog(sale: CompletedSale, onPrint: () -> Unit, onDone: () -> 
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color(0xFFE3EAF5))
                 if (sale.discountCents > 0) TotalRow("Descuento", "-" + sale.discountCents.money(), Danger)
+                if (sale.surchargeCents > 0) TotalRow("Recargo por transferencia", "+" + sale.surchargeCents.money(), Color(0xFFE08A00))
                 Row {
                     Text("Total", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                     Text(sale.totalCents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 18.sp)

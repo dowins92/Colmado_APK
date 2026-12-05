@@ -159,3 +159,28 @@ SELECT * FROM document WHERE type = ? AND deleted_at IS NULL ORDER BY created_at
 -- Fija el último número usado (solo hacia arriba, para no repetir números)
 raiseSequence:
 UPDATE document_sequence SET last_number = :lastNumber WHERE type = :type AND last_number < :lastNumber;
+
+-- Documentos de varios tipos (entradas, salidas…), los más recientes primero
+documentsOfTypes:
+SELECT * FROM document WHERE type IN :types AND deleted_at IS NULL ORDER BY created_at DESC LIMIT :limit;
+
+-- Transferencias pendientes de recibir (borradores)
+pendingOfType:
+SELECT * FROM document WHERE type = ? AND status = 'DRAFT' AND deleted_at IS NULL ORDER BY created_at;
+
+-- Descarta un borrador (p. ej. una transferencia pendiente que no se recibirá)
+markDraftCancelled:
+UPDATE document SET status = 'CANCELLED', cancelled_at = :now, cancelled_by = :userId, cancel_reason = :reason, updated_at = :now
+WHERE id = :id AND status = 'DRAFT';
+
+-- Líneas con el nombre y la unidad del producto
+linesWithProduct:
+SELECT document_line.*, product.name AS product_name, unit.abbreviation AS unit_abbr
+FROM document_line
+JOIN product ON product.id = document_line.product_id
+JOIN unit ON unit.id = product.unit_id
+WHERE document_line.document_id = ?
+ORDER BY document_line.line_no;
+
+selectParty:
+SELECT * FROM party WHERE id = ?;

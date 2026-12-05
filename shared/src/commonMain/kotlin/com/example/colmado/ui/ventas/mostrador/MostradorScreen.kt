@@ -81,13 +81,17 @@ class CurrencyPurchaseContext(val service: CurrencyPurchaseService, val location
 fun MostradorScreen(
     onBack: () -> Unit,
     purchases: CurrencyPurchaseContext? = null,
-    vm: MostradorViewModel = viewModel { MostradorViewModel() },
+    store: MostradorStore? = null,
+    userId: String? = null,
+    vm: MostradorViewModel = viewModel(key = (store?.locationId ?: "sin-area") + "|" + userId) { MostradorViewModel(store, userId) },
 ) {
     var cartOpen by rememberSaveable { mutableStateOf(false) }
     var showSuspended by remember { mutableStateOf(false) }
     var showBuyCurrency by remember { mutableStateOf(false) }
     val session = LocalSession.current
     val canBuyCurrency = purchases != null && session?.can(SellerPermission.BUY_CURRENCY) == true
+    // Existencias al día: lo que llega por sincronización (salidas de la dueña) aparece solo
+    LaunchedEffect(vm) { while (true) { delay(8_000); vm.reload() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         val wide = maxWidth >= 840.dp
@@ -96,7 +100,7 @@ fun MostradorScreen(
 
         Column(Modifier.fillMaxSize()) {
             MostradorTopBar(
-                pointOfSale = LocalSession.current?.location?.name ?: vm.pointOfSale,
+                pointOfSale = vm.pointOfSale,
                 suspendedCount = vm.suspended.size,
                 onBack = onBack,
                 onOpenSuspended = { showSuspended = true },
@@ -292,8 +296,8 @@ private fun Catalog(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { FilterChip("Todos", vm.category == null) { vm.category = null } }
-            items(ProductCategory.entries) { c ->
-                FilterChip(c.label, vm.category == c) { vm.category = if (vm.category == c) null else c }
+            items(vm.categories, key = { it.first }) { (id, name) ->
+                FilterChip(name, vm.category == id) { vm.category = if (vm.category == id) null else id }
             }
             item { FilterChip("★ Favoritos", vm.onlyFavorites, ColmadoColors.Orange) { vm.onlyFavorites = !vm.onlyFavorites } }
             item { FilterChip("Disponibles", vm.onlyAvailable, Color(0xFF1FA34A)) { vm.onlyAvailable = !vm.onlyAvailable } }

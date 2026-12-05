@@ -1,0 +1,221 @@
+package com.example.colmado.ui.almacen
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.colmado.PlatformBackHandler
+import com.example.colmado.data.ProductArtKey
+import com.example.colmado.data.ProductInput
+import com.example.colmado.data.ProductService
+import com.example.colmado.data.Quantities
+import com.example.colmado.data.SampleData
+import com.example.colmado.data.WarehouseSettings
+import com.example.colmado.db.ColmadoDatabase
+import com.example.colmado.db.ProductsFull
+import com.example.colmado.session.Session
+import com.example.colmado.ui.admin.ActionButton
+import com.example.colmado.ui.admin.AdminCard
+import com.example.colmado.ui.admin.Field
+import com.example.colmado.ui.admin.Notice
+import com.example.colmado.ui.admin.SectionTitle
+import com.example.colmado.ui.admin.TextLink
+import com.example.colmado.ui.components.ProductArt
+import com.example.colmado.ui.components.ProductShape
+import com.example.colmado.ui.theme.ColmadoColors
+
+/** Almacén → Productos: catálogo con alta, edición y desactivación. */
+@Composable
+fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {
+    val products = remember { ProductService(db, deviceCode) }
+    var version by remember { mutableIntStateOf(0) }
+    val all = remember(version) { products.all() }
+    val stock = remember(version) { all.associate { it.id to products.totalStock(it.id) } }
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<String?>(null) } // "new" o id del producto
+    var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    editing?.let { target ->
+        PlatformBackHandler { editing = null }
+        ProductEditor(
+            session = session, db = db, deviceCode = deviceCode,
+            product = all.firstOrNull { it.id == target },
+            onDone = { msg -> editing = null; notice = msg?.let { it to false }; version++ },
+        )
+        return
+    }
+
+    AlmacenScaffold("Productos", onBack) {
+        notice?.let { Notice(it.first, it.second) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Field("Buscar por nombre o código", query, { query = it }, Modifier.weight(1f))
+            ActionButton("+ Nuevo", Modifier.width(110.dp)) { notice = null; editing = "new" }
+        }
+        if (all.isEmpty()) {
+            AdminCard {
+                SectionTitle("Aún no hay productos", "Crea el primero o carga los ${SampleData.count} productos de ejemplo para probar Colmado (con su entrada al almacén y su salida al área de venta).")
+                ActionButton("Cargar productos de ejemplo", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) {
+                    val r = SampleData.load(db, deviceCode, session.user.id)
+                    notice = (r.getOrNull() ?: r.exceptionOrNull()?.message ?: "Error") to r.isFailure
+                    version++
+                }
+            }
+        }
+        val q = query.trim().lowercase()
+        val shown = all.filter { q.isEmpty() || it.name.lowercase().contains(q) || (it.barcode ?: "").contains(q) }
+        if (all.isNotEmpty()) Text("${shown.size} de ${all.size} productos", color = Muted, fontSize = 13.sp)
+        shown.forEach { p -> ProductRow(p, stock[p.id] ?: 0) { notice = null; editing = p.id } }
+    }
+}
+
+@Composable
+private fun ProductRow(p: ProductsFull, stock: Long, onClick: () -> Unit) {
+    val inactive = p.active == 0L
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProductThumb(p.image_path, p.category_name)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(p.name, color = if (inactive) Muted else ColmadoColors.NavyText, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(p.category_name ?: "Sin categoría", p.barcode, if (inactive) "Desactivado" else null).joinToString(" · "),
+                color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(p.price_cents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold)
+            Text("${Quantities.format(stock)} ${p.unit_abbr}", color = if (stock <= 0) Danger else Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Alta o edición de un producto. */
+@Composable
+private fun ProductEditor(session: Session, db: ColmadoDatabase, deviceCode: String, product: ProductsFull?, onDone: (String?) -> Unit) {
+    val products = remember { ProductService(db, deviceCode) }
+    val warehouse = remember { WarehouseSettings(db, deviceCode) }
+    val units = remember { warehouse.units() }
+    val categories = remember { warehouse.categories() }
+    val art0 = ProductArtKey.decode(product?.image_path)
+
+    var name by remember { mutableStateOf(product?.name ?: "") }
+    var categoryId by remember { mutableStateOf(product?.category_id) }
+    var unitId by remember { mutableStateOf(product?.unit_id ?: units.firstOrNull { it.name == "Unidad" }?.id ?: units.first().id) }
+    var price by remember { mutableStateOf(product?.price_cents?.centsText() ?: "") }
+    var cost by remember { mutableStateOf(product?.cost_cents?.centsText() ?: "") }
+    var barcode by remember { mutableStateOf(product?.barcode ?: "") }
+    var minStock by remember { mutableStateOf(Quantities.format(product?.min_stock_milli ?: warehouse.defaultMinStockMilli())) }
+    var favorite by remember { mutableStateOf(product?.favorite == 1L) }
+    var shape by remember { mutableStateOf(art0?.first ?: "Bag") }
+    var color by remember { mutableStateOf(art0?.second ?: "43A047") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val priceCents = parseCents(price)
+    val costCents = if (cost.isBlank()) 0L else parseCents(cost)
+    val minMilli = Quantities.parse(minStock)
+
+    AlmacenScaffold(product?.name ?: "Nuevo producto", onBack = { onDone(null) }) {
+        AdminCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF000000 or color.toLong(16)).copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                    ProductArt(ProductShape.valueOf(shape), Color(0xFF000000 or color.toLong(16)), Modifier.size(50.dp))
+                }
+                Text("Así se verá en el Mostrador", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp))
+            }
+            Field("Nombre", name, { name = it.take(60); error = null }, capitalize = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field("Precio de venta", price, { price = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+                Field("Costo", cost, { cost = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field("Código de barras", barcode, { barcode = it.filter(Char::isLetterOrDigit).take(20); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Number)
+                Field("Stock mínimo", minStock, { minStock = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+            }
+            ChoiceRow("Categoría") {
+                Choice("Sin categoría", categoryId == null) { categoryId = null }
+                categories.forEach { c -> Choice(c.name, categoryId == c.id) { categoryId = c.id } }
+            }
+            ChoiceRow("Unidad de medida") {
+                units.forEach { u -> Choice("${u.name} (${u.abbreviation})", unitId == u.id) { unitId = u.id } }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Favorito", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
+                    Text("Aparece marcado con ★ en el Mostrador", color = Muted, fontSize = 13.sp)
+                }
+                Switch(favorite, { favorite = it }, colors = SwitchDefaults.colors(checkedTrackColor = ColmadoColors.Orange))
+            }
+            ChoiceRow("Dibujo") {
+                ProductShape.entries.forEach { s ->
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (shape == s.name) ColmadoColors.Orange.copy(alpha = 0.18f) else ColmadoColors.Background)
+                            .border(1.5.dp, if (shape == s.name) ColmadoColors.Orange else Color.Transparent, RoundedCornerShape(12.dp))
+                            .clickable { shape = s.name },
+                        contentAlignment = Alignment.Center,
+                    ) { ProductArt(s, Color(0xFF000000 or color.toLong(16)), Modifier.size(36.dp)) }
+                }
+            }
+            ChoiceRow("Color") {
+                artColors.forEach { hex ->
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF000000 or hex.toLong(16)))
+                            .border(3.dp, if (hex == color) ColmadoColors.NavyText else Color(0xFFD5DFEF), CircleShape)
+                            .clickable { color = hex },
+                    )
+                }
+            }
+            Notice(error, true)
+            val valid = name.isNotBlank() && priceCents != null && costCents != null && minMilli != null
+            ActionButton(if (product == null) "Crear producto" else "Guardar cambios", Modifier.fillMaxWidth(), enabled = valid) {
+                val input = ProductInput(
+                    name, categoryId, unitId, barcode.ifBlank { null }, costCents!!, priceCents!!, minMilli!!, favorite,
+                    ProductArtKey.encode(shape, color),
+                )
+                if (product == null) {
+                    products.create(input, session.user.id).fold({ onDone("Producto «${name.trim()}» creado") }, { error = it.message })
+                } else {
+                    val e = products.update(product.id, input, session.user.id)
+                    if (e == null) onDone("Producto guardado") else error = e
+                }
+            }
+            if (product != null) {
+                val active = product.active == 1L
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextLink(if (active) "Desactivar (deja de venderse)" else "Volver a activar", if (active) Danger else ColmadoColors.Blue) {
+                        products.setActive(product.id, !active, session.user.id)
+                        onDone(if (active) "«${product.name}» desactivado" else "«${product.name}» activado")
+                    }
+                }
+            }
+        }
+    }
+}

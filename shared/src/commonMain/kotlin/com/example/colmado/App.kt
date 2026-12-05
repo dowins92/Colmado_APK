@@ -55,6 +55,10 @@ import com.example.colmado.ui.admin.TaxesScreen
 import com.example.colmado.ui.admin.UsersAdminScreen
 import com.example.colmado.ui.admin.WarehouseConfigScreen
 import com.example.colmado.ui.admin.SyncDevicesScreen
+import com.example.colmado.ui.almacen.ProductsScreen
+import com.example.colmado.ui.almacen.InventoryScreen
+import com.example.colmado.ui.almacen.OperationsScreen
+import com.example.colmado.data.OperationKind
 import com.example.colmado.ui.login.SetupChoiceScreen
 import com.example.colmado.ui.login.JoinBusinessScreen
 import com.example.colmado.platform.rememberShopGuest
@@ -80,6 +84,7 @@ import com.example.colmado.ui.theme.ColmadoTheme
 import com.example.colmado.ui.ventas.VentasFeature
 import com.example.colmado.ui.ventas.VentasHomeScreen
 import com.example.colmado.ui.ventas.mostrador.CurrencyPurchaseContext
+import com.example.colmado.ui.ventas.mostrador.MostradorStore
 import com.example.colmado.ui.ventas.mostrador.MostradorScreen
 import com.example.colmado.ui.welcome.Module
 import com.example.colmado.ui.welcome.WelcomeScreen
@@ -393,11 +398,12 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         is Screen.VentaFeature -> when (screen.feature) {
             VentasFeature.Mostrador -> {
                 // El vendedor trabaja en el área que eligió; el administrador, en la primera área de venta
-                val purchaseContext = remember(session.location?.id) {
-                    val areaId = session.location?.id ?: locations.all().firstOrNull { it.kind == "SALES_AREA" }?.id
-                    areaId?.let { CurrencyPurchaseContext(purchases, it, currencies.base()?.code ?: "") }
+                val area = remember(session.location?.id) {
+                    session.location ?: locations.all().firstOrNull { it.kind == "SALES_AREA" }
                 }
-                MostradorScreen(onBack = ::pop, purchases = purchaseContext)
+                val purchaseContext = remember(area?.id) { area?.let { CurrencyPurchaseContext(purchases, it.id, currencies.base()?.code ?: "") } }
+                val store = remember(area?.id) { area?.let { MostradorStore(db, deviceCode, it.id, it.name) } }
+                MostradorScreen(onBack = ::pop, purchases = purchaseContext, store = store, userId = session.user.id)
             }
             else -> PlaceholderScreen(
                 title = screen.feature.title,
@@ -422,12 +428,19 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 onBack = ::pop,
                 onOpenFeature = { push(Screen.Feature(screen.group, it)) },
             )
-            is Screen.Feature -> PlaceholderScreen(
-                title = screen.feature.title,
-                accent = ColmadoColors.Orange,
-                message = "Pendiente de maquetar: ${screen.feature.title}.",
-                onBack = ::pop,
-            ) { AlmacenGroupIcon(screen.feature.icon, it) }
+            is Screen.Feature -> when (screen.feature) {
+                AlmacenFeature.Productos -> ProductsScreen(session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Inventario -> InventoryScreen(db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Entradas -> OperationsScreen(OperationKind.Entradas, session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Salidas -> OperationsScreen(OperationKind.Salidas, session, db, deviceCode, onBack = ::pop)
+                AlmacenFeature.Transferencias -> OperationsScreen(OperationKind.Transferencias, session, db, deviceCode, onBack = ::pop)
+                else -> PlaceholderScreen(
+                    title = screen.feature.title,
+                    accent = ColmadoColors.Orange,
+                    message = "Pendiente de maquetar: ${screen.feature.title}.",
+                    onBack = ::pop,
+                ) { AlmacenGroupIcon(screen.feature.icon, it) }
+            }
             else -> Unit
         }
         Screen.About -> AboutScreen(version = AppVersion, onBack = ::pop)

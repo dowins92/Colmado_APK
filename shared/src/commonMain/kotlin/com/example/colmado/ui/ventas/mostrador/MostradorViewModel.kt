@@ -6,19 +6,26 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import com.example.colmado.data.PaymentInput
+import com.example.colmado.data.PaymentMethod as DbPayment
 
 /**
- * Estado de la venta en curso del mostrador.
- * Por ahora trabaja en memoria con el catálogo de ejemplo; al llegar SQLite, el cobro será
- * una transacción (venta + líneas + pago + movimientos de inventario del almacén del punto de venta).
+ * Estado de la venta en curso del mostrador. El catálogo y las existencias salen de la base de
+ * datos ([store]); al cobrar, la venta se registra como documento y descuenta las existencias del área.
  */
-class MostradorViewModel : ViewModel() {
-    val products = MockCatalog.products
-    val pointOfSale = "Área de venta 1"
+class MostradorViewModel(private val store: MostradorStore?, private val userId: String?) : ViewModel() {
+    var products by mutableStateOf(store?.catalog() ?: emptyList())
+        private set
+    val pointOfSale = store?.locationName ?: "Sin área de venta"
+
+    /** Categorías con productos, para los filtros (id, nombre). */
+    val categories by derivedStateOf {
+        products.mapNotNull { p -> p.categoryId?.let { it to (p.categoryName ?: "") } }.distinct().sortedBy { it.second }
+    }
 
     // Filtros del catálogo
     var query by mutableStateOf("")
-    var category by mutableStateOf<ProductCategory?>(null)
+    var category by mutableStateOf<String?>(null)
     var onlyFavorites by mutableStateOf(false)
     var onlyAvailable by mutableStateOf(false)
 
@@ -32,13 +39,12 @@ class MostradorViewModel : ViewModel() {
     var message by mutableStateOf<String?>(null)
     var lastSale by mutableStateOf<CompletedSale?>(null)
 
-    private var nextSaleNumber = 1001
     private var nextSuspendedId = 1
 
     val filtered by derivedStateOf {
         val q = query.trim().lowercase()
         products.filter { p ->
-            (category == null || p.category == category) &&
+            (category == null || p.categoryId == category) &&
                 (!onlyFavorites || p.favorite) &&
                 (!onlyAvailable || !p.soldOut) &&
                 (q.isEmpty() || p.name.lowercase().contains(q) || p.barcode.contains(q))
@@ -47,42 +53,61 @@ class MostradorViewModel : ViewModel() {
 
     val subtotal by derivedStateOf { cart.sumOf { it.totalCents } }
     val discount by derivedStateOf { subtotal * discountPct / 100 }
-    val total by derivedStateOf { subtotal - discount }
-    val itemCount by derivedStateOf { cart.sumOf { it.qty } }
+    /** Importe de la mercancía (sin recargo). */
+    val goods by derivedStateOf { subtotal - discount }
     val received by derivedStateOf { parseMoney(receivedText) }
 
-    /** Cambio a devolver (efectivo) o resto a pagar por transferencia (mixto). */
+    /** Parte pagada por transferencia (la que lleva recargo). */
+    private val transferPart by derivedStateOf {
+        when (payment) {
+            PaymentMethod.Transferencia -> goods
+            PaymentMethod.Mixto -> received?.let { (goods - it).coerceAtLeast(0) } ?: goods
+            else -> 0L
+        }
+    }
+
+    /** Recargo por pagar con transferencia: lo paga el cliente y se suma al total. */
+    val surcharge by derivedStateOf { if (transferPart > 0) store?.transferSurcharge(transferPart) ?: 0 else 0L }
+    val surchargePct: String get() = store?.surchargeBp()?.let { bp -> (bp / 100).toString() + (bp % 100).takeIf { it > 0 }?.let { ",${it.toString().padStart(2, '0').trimEnd('0')}" }.orEmpty() } ?: "0"
+    val total by derivedStateOf { goods + surcharge }
+    val itemCount by derivedStateOf { cart.sumOf { it.qty } }
+
+    /** Cambio a devolver (efectivo) o lo que se paga por transferencia, con recargo (mixto). */
     val change by derivedStateOf {
         when (payment) {
             PaymentMethod.Efectivo -> received?.let { it - total }
-            PaymentMethod.Mixto -> received?.let { total - it }
+            PaymentMethod.Mixto -> received?.let { transferPart + surcharge }
             else -> null
         }
     }
 
     val canCharge by derivedStateOf {
-        cart.isNotEmpty() && when (payment) {
+        store != null && userId != null && cart.isNotEmpty() && when (payment) {
             PaymentMethod.Efectivo -> (received ?: -1) >= total
-            PaymentMethod.Mixto -> (received ?: -1) in 0..total
+            PaymentMethod.Mixto -> (received ?: -1) in 0..goods
             else -> true
         }
     }
 
+    private fun allowsNegative() = store?.allowsNegativeStock() == true
+
     fun qtyOf(product: Product) = cart.firstOrNull { it.product.id == product.id }?.qty ?: 0
 
-    /** Un toque en la tarjeta agrega una unidad, respetando las existencias. */
+    /** Un toque en la tarjeta agrega una unidad, respetando las existencias del área. */
     fun add(product: Product) {
-        if (product.soldOut) {
+        if (product.soldOut && !allowsNegative()) {
             message = "${product.name} está agotado"
             return
         }
         val i = cart.indexOfFirst { it.product.id == product.id }
         when {
             i < 0 -> cart.add(CartLine(product, 1))
-            cart[i].qty < product.stock -> cart[i] = cart[i].copy(qty = cart[i].qty + 1)
+            cart[i].qty < product.stock || allowsNegative() -> cart[i] = cart[i].copy(qty = cart[i].qty + 1)
             else -> message = "Solo hay ${product.stock} ${product.unit} de ${product.name}"
         }
     }
+
+    fun canIncrease(line: CartLine) = line.qty < line.product.stock || allowsNegative()
 
     fun decrement(product: Product) {
         val i = cart.indexOfFirst { it.product.id == product.id }
@@ -104,6 +129,16 @@ class MostradorViewModel : ViewModel() {
         message = "Lector de códigos de barras: disponible próximamente"
     }
 
+    /** Vuelve a leer productos y existencias (p. ej. tras recibir mercancía de la dueña). */
+    fun reload() {
+        store?.let { s ->
+            val fresh = s.catalog()
+            products = fresh
+            // El carrito conserva las cantidades pero con los datos nuevos del producto
+            cart.indices.forEach { i -> fresh.firstOrNull { it.id == cart[i].product.id }?.let { cart[i] = cart[i].copy(product = it) } }
+        }
+    }
+
     /** Aparca la venta actual para atender a otro cliente. */
     fun suspendSale() {
         if (cart.isEmpty()) return
@@ -121,19 +156,38 @@ class MostradorViewModel : ViewModel() {
         message = "Venta en espera #${sale.id} recuperada"
     }
 
+    /** Cobra: registra la venta en la base de datos (descuenta existencias) y muestra el comprobante. */
     fun charge() {
         if (!canCharge) return
-        lastSale = CompletedSale(
-            number = nextSaleNumber++,
-            lines = cart.toList(),
-            subtotalCents = subtotal,
-            discountCents = discount,
-            totalCents = total,
-            method = payment,
-            cashCents = if (payment == PaymentMethod.Efectivo || payment == PaymentMethod.Mixto) received else null,
-            changeCents = if (payment == PaymentMethod.Efectivo) change else null,
+        val s = store ?: return
+        val cash = received
+        val payments = when (payment) {
+            PaymentMethod.Efectivo -> listOf(PaymentInput(DbPayment.CASH, total, receivedCents = cash, changeCents = cash?.let { it - total }))
+            PaymentMethod.Transferencia -> listOf(PaymentInput(DbPayment.TRANSFER, total, surchargeCents = surcharge))
+            PaymentMethod.Tarjeta -> listOf(PaymentInput(DbPayment.CARD, total))
+            PaymentMethod.Mixto -> listOfNotNull(
+                cash?.takeIf { it > 0 }?.let { PaymentInput(DbPayment.CASH, it, receivedCents = it, changeCents = 0) },
+                (transferPart + surcharge).takeIf { it > 0 }?.let { PaymentInput(DbPayment.TRANSFER, it, surchargeCents = surcharge) },
+            )
+        }
+        s.sell(userId!!, cart.toList(), discount, payments).fold(
+            onSuccess = { number ->
+                lastSale = CompletedSale(
+                    number = number,
+                    lines = cart.toList(),
+                    subtotalCents = subtotal,
+                    discountCents = discount,
+                    surchargeCents = surcharge,
+                    totalCents = total,
+                    method = payment,
+                    cashCents = if (payment == PaymentMethod.Efectivo || payment == PaymentMethod.Mixto) cash else null,
+                    changeCents = if (payment == PaymentMethod.Efectivo) change else null,
+                )
+                clearCart()
+                payment = PaymentMethod.Efectivo
+                reload()
+            },
+            onFailure = { e -> message = e.message ?: "No se pudo registrar la venta"; reload() },
         )
-        clearCart()
-        payment = PaymentMethod.Efectivo
     }
 }

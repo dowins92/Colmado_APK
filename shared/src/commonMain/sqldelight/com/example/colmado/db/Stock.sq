@@ -37,3 +37,11 @@ LEFT JOIN stock ON stock.product_id = product.id AND stock.location_id = :locati
 WHERE product.deleted_at IS NULL AND product.active = 1
   AND COALESCE(stock.qty_milli, 0) <= product.min_stock_milli
 ORDER BY product.name;
+
+-- Todas las existencias (para el inventario general por ubicación)
+allStock:
+SELECT * FROM stock WHERE qty_milli <> 0;
+
+-- Existencia total de un producto en todas las ubicaciones
+totalOf:
+SELECT COALESCE(SUM(qty_milli), 0) FROM stock WHERE product_id = ?;
