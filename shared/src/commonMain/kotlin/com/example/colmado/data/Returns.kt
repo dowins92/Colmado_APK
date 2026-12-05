@@ -107,6 +107,13 @@ class ReturnsService(
         val gross = grossOf(wanted, lines)
         val share = discountShare(sale, gross)
         val refund = gross - share
+        // Si la venta se fió, la devolución rebaja la deuda (hasta lo fiado); el resto se paga en efectivo de la caja
+        val credited = db.documentsQueries.paymentsOf(saleId).executeAsList().filter { it.method == PaymentMethod.CREDIT.name }.sumOf { it.amount_cents } -
+            returnsOf(saleId).filter { it.status == "CONFIRMED" }.flatMap { db.documentsQueries.paymentsOf(it.id).executeAsList() }
+                .filter { it.method == PaymentMethod.CREDIT.name }.sumOf { it.amount_cents }
+        val toCredit = minOf(refund, maxOf(0, credited))
+        val toCash = refund - toCredit
+        val session = db.cashQueries.openAt(area).executeAsOneOrNull()
 
         return db.transactionWithResult {
             val posted = inventory.post(
@@ -118,7 +125,11 @@ class ReturnsService(
                         LineInput(item.productId, item.qtyMilli, unitPriceCents = line.unitPriceCents, unitCostCents = cost)
                     },
                     toLocationId = area, relatedDocumentId = saleId, discountCents = share,
-                    payments = if (refund > 0) listOf(PaymentInput(PaymentMethod.CASH, refund)) else emptyList(),
+                    payments = listOfNotNull(
+                        toCredit.takeIf { it > 0 }?.let { PaymentInput(PaymentMethod.CREDIT, it) },
+                        toCash.takeIf { it > 0 }?.let { PaymentInput(PaymentMethod.CASH, it) },
+                    ),
+                    partyId = sale.party_id, cashSessionId = session?.id,
                     reason = reason.trim(), notes = notes?.trim()?.ifBlank { null },
                 )
             )

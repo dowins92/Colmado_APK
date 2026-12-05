@@ -11,7 +11,8 @@ CREATE TABLE cash_session (
     notes TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    origin_device TEXT NOT NULL
+    origin_device TEXT NOT NULL,
+    closed_by TEXT REFERENCES app_user(id)    -- v7: quién hizo el cierre
 );
 
 -- Una sola caja abierta por área de venta
@@ -37,3 +38,47 @@ FROM payment
 JOIN document ON document.id = payment.document_id
 WHERE document.cash_session_id = ? AND document.status = 'CONFIRMED' AND document.type = 'SALE'
   AND payment.method = 'CASH';
+
+-- v7 --------------------------------------------------------------------------------------
+
+sessionById:
+SELECT * FROM cash_session WHERE id = ?;
+
+sessions:
+SELECT * FROM cash_session ORDER BY opened_at DESC LIMIT ?;
+
+openSessions:
+SELECT * FROM cash_session WHERE closed_at IS NULL ORDER BY opened_at;
+
+closeBy:
+UPDATE cash_session SET closed_at = :now, expected_cents = :expected, counted_cents = :counted, notes = :notes,
+       closed_by = :userId, updated_at = :now
+WHERE id = :id AND closed_at IS NULL;
+
+-- Cobros y reembolsos de un turno, agrupados por tipo de documento, forma de pago y moneda.
+-- Incluye las ventas hechas en cualquier móvil del negocio que ya llegaron por la sincronización.
+sessionPayments:
+SELECT document.type AS doc_type, payment.method, payment.currency_code,
+       COUNT(DISTINCT document.id) AS documents,
+       COALESCE(SUM(payment.amount_cents), 0) AS amount,
+       CAST(COALESCE(SUM(payment.amount_currency_cents), 0) AS INTEGER) AS amount_currency,
+       COALESCE(SUM(payment.surcharge_cents), 0) AS surcharge
+FROM payment
+JOIN document ON document.id = payment.document_id
+WHERE document.cash_session_id = ? AND document.status = 'CONFIRMED'
+GROUP BY document.type, payment.method, payment.currency_code;
+
+-- Quién vendió en el turno (puede haber más de una persona: el vendedor y la administradora)
+sessionSellers:
+SELECT document.user_id, COUNT(*) AS sales, COALESCE(SUM(document.total_cents), 0) AS total
+FROM document
+WHERE document.cash_session_id = ? AND document.status = 'CONFIRMED' AND document.type = 'SALE'
+GROUP BY document.user_id;
+
+-- Divisas compradas en el turno
+sessionCurrencyPurchases:
+SELECT currency_code, COUNT(*) AS purchases, COALESCE(SUM(amount_currency_cents), 0) AS amount_currency,
+       COALESCE(SUM(base_cents), 0) AS base
+FROM currency_purchase
+WHERE cash_session_id = ? AND status = 'CONFIRMED'
+GROUP BY currency_code;

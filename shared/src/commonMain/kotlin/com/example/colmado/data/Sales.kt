@@ -139,6 +139,7 @@ object PaymentLabels {
         "CASH" -> "Efectivo"
         "TRANSFER" -> "Transferencia"
         "CARD" -> "Tarjeta"
+        "CREDIT" -> "Fiado"
         else -> "Otro"
     }
 }

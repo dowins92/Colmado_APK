@@ -1,6 +1,9 @@
 package com.example.colmado.ui.ventas.mostrador
 
 import com.example.colmado.data.BusinessSettings
+import com.example.colmado.data.CashService
+import com.example.colmado.data.CustomerService
+import com.example.colmado.data.PaymentMethod as DbPaymentMethod
 import com.example.colmado.data.DocumentInput
 import com.example.colmado.data.DocumentType
 import com.example.colmado.data.InventoryService
@@ -27,6 +30,16 @@ class MostradorStore(
     private val settings = BusinessSettings(db, deviceCode)
     private val inventory = InventoryService(db, deviceCode, allowNegativeStock = warehouse::allowNegativeStock)
     private val operations = OperationsService(db, deviceCode)
+    private val cash = CashService(db, deviceCode)
+    private val customers = CustomerService(db, deviceCode)
+
+    /** Clientes para fiar: id, nombre y lo que deben ya. */
+    fun customers(): List<Triple<String, String, Long>> = customers.balances().map { Triple(it.party.id, it.party.name, it.debtCents) }
+    fun addCustomer(name: String, userId: String): Result<String> = customers.add(name, null, null, userId)
+
+    /** Caja abierta del área (puede haberla abierto otro móvil: llega por la sincronización). */
+    fun openCash() = cash.openAt(locationId)
+    fun openCash(openingCents: Long, userId: String): Result<String> = cash.open(locationId, openingCents, userId)
 
     fun allowsNegativeStock(): Boolean = warehouse.allowNegativeStock()
 
@@ -51,11 +64,16 @@ class MostradorStore(
     }
 
     /** Registra la venta; devuelve el número del comprobante o el motivo por el que no se pudo. */
-    fun sell(userId: String, lines: List<CartLine>, discountCents: Long, payments: List<PaymentInput>): Result<String> {
+    fun sell(userId: String, lines: List<CartLine>, discountCents: Long, payments: List<PaymentInput>, customerId: String? = null): Result<String> {
+        val session = openCash() ?: return Result.failure(IllegalStateException("La caja de $locationName está cerrada. Ábrela para vender."))
+        if (payments.any { it.method == DbPaymentMethod.CREDIT } && customerId == null) {
+            return Result.failure(IllegalArgumentException("Para fiar, elige el cliente"))
+        }
         val input = DocumentInput(
             type = DocumentType.SALE, userId = userId,
             lines = lines.map { LineInput(it.product.id, Qty.units(it.qty), unitPriceCents = it.product.priceCents, unitCostCents = it.product.costCents) },
             fromLocationId = locationId, discountCents = discountCents, payments = payments,
+            partyId = customerId, cashSessionId = session.id,
         )
         return when (val r = inventory.post(input)) {
             is PostResult.Posted -> Result.success(operations.number(operations.document(r.documentId)!!))

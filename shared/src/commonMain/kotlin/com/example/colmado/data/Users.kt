@@ -21,6 +21,7 @@ enum class SellerPermission(val label: String) {
     FOREIGN_CURRENCY("Cobrar en otras monedas"),
     BUY_CURRENCY("Comprar divisas (USD, EUR…)"),
     RETURNS("Registrar devoluciones (devuelve dinero)"),
+    SELL_ON_CREDIT("Vender fiado a clientes"),
 }
 
 class UserException(message: String) : Exception(message)

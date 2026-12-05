@@ -50,6 +50,7 @@ class ReturnsTest {
 
     /** Venta real: 4 cervezas (240 c/u) y 2 aguas (150 c/u) = 1260, con [discountPct] de descuento. */
     private fun sell(discountPct: Int = 0): String {
+        com.example.colmado.data.CashService(db, device).open(area, 0, admin)
         val vm = MostradorViewModel(MostradorStore(db, device, area, "Área de venta 1"), admin)
         repeat(4) { vm.add(vm.products.first { it.name == "Cerveza lata" }) }
         repeat(2) { vm.add(vm.products.first { it.name == "Agua natural 1 L" }) }

@@ -29,6 +29,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -240,10 +244,12 @@ private fun ChargeSection(vm: MostradorViewModel) {
         }
         // Forma de pago
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PaymentMethod.entries.forEach { m ->
+            val canFiar = LocalSession.current?.can(SellerPermission.SELL_ON_CREDIT) != false
+            PaymentMethod.entries.filter { it != PaymentMethod.Fiado || canFiar }.forEach { m ->
                 MiniChip(m.label, vm.payment == m, ColmadoColors.Blue) { vm.payment = m }
             }
         }
+        if (vm.payment == PaymentMethod.Fiado) CustomerRow(vm)
         if (vm.payment == PaymentMethod.Efectivo || vm.payment == PaymentMethod.Mixto) {
             CashInput(vm)
         }
@@ -419,6 +425,7 @@ fun SaleCompletedDialog(sale: CompletedSale, onPrint: () -> Unit, onDone: () -> 
                 TotalRow("Forma de pago", sale.method.label)
                 sale.cashCents?.let { TotalRow("Efectivo recibido", it.money()) }
                 sale.changeCents?.let { TotalRow("Cambio", it.money(), Success) }
+                sale.customerName?.let { TotalRow("Fiado a", it, Danger) }
                 if (sale.method == PaymentMethod.Mixto && sale.cashCents != null) {
                     TotalRow("Transferencia", (sale.totalCents - sale.cashCents).money())
                 }
@@ -437,5 +444,66 @@ fun SaleCompletedDialog(sale: CompletedSale, onPrint: () -> Unit, onDone: () -> 
             )
         },
         dismissButton = { TextButton(onClick = onPrint) { Text("Imprimir") } },
+    )
+}
+
+/** Cliente al que se fía: el elegido y el botón para cambiarlo. */
+@Composable
+private fun CustomerRow(vm: MostradorViewModel) {
+    var picking by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
+            .border(1.dp, if (vm.customer == null) Danger else Color(0xFFE3EAF5), RoundedCornerShape(14.dp))
+            .clickable { picking = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Fiado a", color = Muted, fontSize = 12.sp)
+            Text(vm.customer?.second ?: "Elige el cliente", color = if (vm.customer == null) Danger else ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
+        }
+        Text(if (vm.customer == null) "Elegir" else "Cambiar", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold)
+    }
+    if (picking) CustomerPickerDialog(vm, onDismiss = { picking = false })
+}
+
+@Composable
+private fun CustomerPickerDialog(vm: MostradorViewModel, onDismiss: () -> Unit) {
+    val customers = remember { vm.customers() }
+    var query by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("¿A quién se le fía?", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it.take(60) }, singleLine = true,
+                    label = { Text("Buscar o escribir un cliente nuevo") }, modifier = Modifier.fillMaxWidth(),
+                )
+                val q = query.trim()
+                val shown = customers.filter { q.isEmpty() || it.second.contains(q, ignoreCase = true) }
+                LazyColumn(Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(shown, key = { it.first }) { (id, name, debt) ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.customer = id to name; onDismiss() }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(name, color = ColmadoColors.NavyText, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            if (debt > 0) Text("debe ${debt.money()}", color = Danger, fontSize = 12.sp)
+                        }
+                    }
+                    if (q.isNotEmpty() && customers.none { it.second.equals(q, ignoreCase = true) }) item {
+                        Text(
+                            "+ Crear cliente «$q»", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable { if (vm.addCustomer(q)) onDismiss() }.padding(horizontal = 8.dp, vertical = 12.dp),
+                        )
+                    }
+                    if (shown.isEmpty() && q.isEmpty()) item { Text("Aún no hay clientes. Escribe el nombre para crearlo.", color = Muted, fontSize = 13.sp) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }

@@ -1,0 +1,65 @@
+-- Clientes y fiado: abonos de los clientes a lo que deben. Lo fiado se registra como pago
+-- CREDIT de la venta; la deuda es lo fiado − lo devuelto de ventas fiadas − los abonos.
+CREATE TABLE customer_payment (
+    id TEXT NOT NULL PRIMARY KEY,
+    party_id TEXT NOT NULL REFERENCES party(id),
+    location_id TEXT REFERENCES location(id),
+    cash_session_id TEXT REFERENCES cash_session(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'CARD')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX customer_payment_party ON customer_payment(party_id, created_at);
+CREATE INDEX customer_payment_session ON customer_payment(cash_session_id);
+
+insertCustomerPayment:
+INSERT INTO customer_payment(id, party_id, location_id, cash_session_id, user_id, method, amount_cents, notes, status,
+                             created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?);
+
+customerPaymentsOf:
+SELECT * FROM customer_payment WHERE party_id = ? ORDER BY created_at DESC;
+
+customerPaymentById:
+SELECT * FROM customer_payment WHERE id = ?;
+
+cancelCustomerPayment:
+UPDATE customer_payment SET status = 'CANCELLED', updated_at = :now WHERE id = :id AND status = 'CONFIRMED';
+
+-- Lo fiado (neto de devoluciones de ventas fiadas) por cliente
+creditOf:
+SELECT COALESCE(SUM(CASE WHEN document.type = 'SALE' THEN payment.amount_cents ELSE -payment.amount_cents END), 0)
+FROM payment
+JOIN document ON document.id = payment.document_id
+WHERE document.party_id = ? AND document.status = 'CONFIRMED' AND payment.method = 'CREDIT';
+
+paidOf:
+SELECT COALESCE(SUM(amount_cents), 0) FROM customer_payment WHERE party_id = ? AND status = 'CONFIRMED';
+
+-- Fiado dado en un período (para los reportes)
+creditGivenBetween:
+SELECT COALESCE(SUM(CASE WHEN document.type = 'SALE' THEN payment.amount_cents ELSE -payment.amount_cents END), 0)
+FROM payment
+JOIN document ON document.id = payment.document_id
+WHERE document.status = 'CONFIRMED' AND payment.method = 'CREDIT'
+  AND document.created_at >= ? AND document.created_at < ?;
+
+paymentsBetween:
+SELECT * FROM customer_payment WHERE status = 'CONFIRMED' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC;
+
+-- Abonos cobrados en un turno de caja, por forma de pago
+sessionCustomerPayments:
+SELECT method, COUNT(*) AS payments, COALESCE(SUM(amount_cents), 0) AS amount
+FROM customer_payment
+WHERE cash_session_id = ? AND status = 'CONFIRMED'
+GROUP BY method;
+
+-- Compras y devoluciones de un cliente
+documentsOfCustomer:
+SELECT * FROM document WHERE party_id = ? AND type IN ('SALE', 'SALE_RETURN') ORDER BY created_at DESC LIMIT ?;

@@ -1,0 +1,70 @@
+-- Migración 6 → 7: fiado (pago CREDIT), abonos de clientes y quién cierra la caja.
+
+-- Para admitir 'CREDIT' hay que rehacer la tabla de pagos (SQLite no cambia un CHECK).
+-- Se quitan antes su índice y su trigger, y se vuelven a crear abajo.
+DROP INDEX payment_document;
+DROP TRIGGER payment_sync_insert;
+ALTER TABLE payment RENAME TO payment_v6;
+
+CREATE TABLE payment (
+    id TEXT NOT NULL PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES document(id),
+    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'CARD', 'OTHER', 'CREDIT')), -- v7: CREDIT = fiado
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    received_cents INTEGER,  -- efectivo entregado por el cliente
+    change_cents INTEGER,    -- cambio devuelto
+    reference TEXT,          -- n.º de transferencia o voucher
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL,
+    -- v2: moneda del pago (NULL = moneda base), tasa aplicada e importe en esa moneda
+    currency_code TEXT REFERENCES currency(code),
+    rate_micro INTEGER,
+    amount_currency_cents INTEGER,
+    -- v2: recargo por pago con transferencia (lo paga el cliente), en moneda base
+    surcharge_cents INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO payment(id, document_id, method, amount_cents, received_cents, change_cents, reference, created_at, origin_device,
+                    currency_code, rate_micro, amount_currency_cents, surcharge_cents)
+SELECT id, document_id, method, amount_cents, received_cents, change_cents, reference, created_at, origin_device,
+       currency_code, rate_micro, amount_currency_cents, surcharge_cents
+FROM payment_v6;
+
+DROP TABLE payment_v6;
+
+CREATE INDEX payment_document ON payment(document_id);
+
+CREATE TRIGGER payment_sync_insert AFTER INSERT ON payment
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('payment', new.id);
+END;
+
+ALTER TABLE cash_session ADD COLUMN closed_by TEXT REFERENCES app_user(id);
+
+CREATE TABLE customer_payment (
+    id TEXT NOT NULL PRIMARY KEY,
+    party_id TEXT NOT NULL REFERENCES party(id),
+    location_id TEXT REFERENCES location(id),
+    cash_session_id TEXT REFERENCES cash_session(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'CARD')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX customer_payment_party ON customer_payment(party_id, created_at);
+CREATE INDEX customer_payment_session ON customer_payment(cash_session_id);
+
+CREATE TRIGGER customer_payment_sync_insert AFTER INSERT ON customer_payment
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('customer_payment', new.id);
+END;
+
+CREATE TRIGGER customer_payment_sync_update AFTER UPDATE ON customer_payment
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('customer_payment', new.id);
+END;

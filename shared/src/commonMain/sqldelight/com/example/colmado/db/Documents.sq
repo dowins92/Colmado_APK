@@ -83,7 +83,7 @@ CREATE UNIQUE INDEX document_line_no ON document_line(document_id, line_no);
 CREATE TABLE payment (
     id TEXT NOT NULL PRIMARY KEY,
     document_id TEXT NOT NULL REFERENCES document(id),
-    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'CARD', 'OTHER')),
+    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'CARD', 'OTHER', 'CREDIT')), -- v7: CREDIT = fiado
     amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
     received_cents INTEGER,  -- efectivo entregado por el cliente
     change_cents INTEGER,    -- cambio devuelto

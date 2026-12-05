@@ -37,6 +37,7 @@ class MostradorTest {
         ops = OperationsService(db, device)
         val location = ops.locations().first { it.kind == "SALES_AREA" }
         area = location.id
+        com.example.colmado.data.CashService(db, device).open(area, 0, admin)
         vm = MostradorViewModel(MostradorStore(db, device, area, location.name), admin)
     }
 

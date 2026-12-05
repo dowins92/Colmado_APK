@@ -111,6 +111,7 @@ class WarehouseControlTest {
 
     @Test
     fun reportesYAlertas() {
+        com.example.colmado.data.CashService(db, device).open(area, 0, admin)
         val vm = MostradorViewModel(MostradorStore(db, device, area, "Área"), admin)
         repeat(3) { vm.add(vm.products.first { it.name == "Cerveza lata" }) }
         vm.receivedText = "1000"

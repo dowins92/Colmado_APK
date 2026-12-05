@@ -1,5 +1,8 @@
 package com.example.colmado.ui.ventas.mostrador
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -104,7 +107,7 @@ fun MostradorScreen(
                 suspendedCount = vm.suspended.size,
                 onBack = onBack,
                 onOpenSuspended = { showSuspended = true },
-                onBuyCurrency = if (canBuyCurrency) ({ showBuyCurrency = true }) else null,
+                onBuyCurrency = if (canBuyCurrency && (store == null || vm.cashOpen)) ({ showBuyCurrency = true }) else null,
             )
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
@@ -162,6 +165,16 @@ fun MostradorScreen(
             }
         }
 
+        // Sin caja abierta no se vende: se pide abrirla (o esperar a que llegue de otro móvil)
+        if (store != null && !vm.cashOpen) {
+            Box(
+                Modifier.fillMaxSize().padding(top = 96.dp).background(ColmadoColors.Background)
+                    .clickable(remember { MutableInteractionSource() }, null) {}, // no deja pasar toques al catálogo
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                OpenCashPanel(vm.pointOfSale, readOnly = LocalLicenseAccess.current.readOnly, onOpen = vm::openCash)
+            }
+        }
         MessageBanner(vm.message, onDismiss = { vm.message = null }, modifier = Modifier.align(Alignment.TopCenter))
     }
 
@@ -492,6 +505,41 @@ private fun MessageBanner(message: String?, onDismiss: () -> Unit, modifier: Mod
                 .background(ColmadoColors.NavyText)
                 .padding(horizontal = 18.dp, vertical = 12.dp)
                 .width(300.dp),
+        )
+    }
+}
+
+/** Caja cerrada: hay que abrirla con el fondo inicial antes de vender. */
+@Composable
+private fun OpenCashPanel(area: String, readOnly: Boolean, onOpen: (String) -> Unit) {
+    var fondo by rememberSaveable { mutableStateOf("") }
+    Column(
+        Modifier.padding(20.dp).widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("La caja está cerrada", color = ColmadoColors.NavyText, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        Text(
+            "Para vender en $area hay que abrir la caja con el dinero que hay al empezar (el fondo).",
+            color = ColmadoColors.InkLight, fontSize = 14.sp, textAlign = TextAlign.Center,
+        )
+        OutlinedTextField(
+            value = fondo,
+            onValueChange = { t -> fondo = t.filter { it.isDigit() || it == ',' || it == '.' }.take(10) },
+            label = { Text("Fondo inicial (efectivo)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(
+            Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (readOnly) Color(0xFFF3C9A3) else ColmadoColors.Orange)
+                .clickable(enabled = !readOnly) { onOpen(fondo) },
+            contentAlignment = Alignment.Center,
+        ) { Text(if (readOnly) "Solo lectura · licencia vencida" else "Abrir caja", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+        Text(
+            "Si la caja ya se abrió en otro móvil del negocio, aparecerá aquí sola al sincronizar.",
+            color = ColmadoColors.InkLight, fontSize = 12.sp, textAlign = TextAlign.Center,
         )
     }
 }

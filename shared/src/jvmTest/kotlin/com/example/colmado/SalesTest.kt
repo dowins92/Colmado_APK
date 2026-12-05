@@ -49,6 +49,7 @@ class SalesTest {
 
     /** Vende con el Mostrador real: [items] = nombre → unidades. */
     private fun sell(user: String, payment: UiPayment, vararg items: Pair<String, Int>) {
+        com.example.colmado.data.CashService(db, device).open(area, 0, user)
         val vm = MostradorViewModel(MostradorStore(db, device, area, "Área de venta 1"), user)
         items.forEach { (name, n) -> val p = vm.products.first { it.name == name }; repeat(n) { vm.add(p) } }
         vm.payment = payment

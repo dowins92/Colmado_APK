@@ -90,6 +90,7 @@ class SyncEngine(
         Spec("payment", "id", Kind.IMMUTABLE, "created_at, id"),
         Spec("inventory_movement", "id", Kind.IMMUTABLE, "created_at, id"),
         Spec("currency_purchase", "id", Kind.LWW, "created_at, id"),
+        Spec("customer_payment", "id", Kind.LWW, "created_at, id"),
         Spec("stock_count", "id", Kind.LWW, "created_at, id"),
         Spec("stock_count_line", "id", Kind.LWW, "created_at, id"),
         Spec("audit_log", "id", Kind.IMMUTABLE, "at, id"),
@@ -361,7 +362,7 @@ class SyncEngine(
         private val WIPE_ORDER = listOf(
             "user_permission", "user_location", "stock", "payment", "document_line", "stock_count_line", "stock_count", "document",
             "purchase_order_line", "purchase_order",
-            "currency_purchase", "cash_session", "exchange_rate", "product", "party", "app_user",
+            "customer_payment", "currency_purchase", "cash_session", "exchange_rate", "product", "party", "app_user",
             "adjustment_reason", "unit", "category", "location", "currency", "setting", "device",
             "document_sequence", "sync_conflict", "sync_peer", "sync_outbox",
         )

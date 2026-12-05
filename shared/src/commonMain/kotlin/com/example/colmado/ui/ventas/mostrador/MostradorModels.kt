@@ -33,6 +33,7 @@ enum class PaymentMethod(val label: String) {
     Transferencia("Transferencia"),
     Tarjeta("Tarjeta"),
     Mixto("Mixto"),
+    Fiado("Fiado"),
 }
 
 /** Venta suspendida para atender a otro cliente. */
@@ -52,6 +53,8 @@ data class CompletedSale(
     val method: PaymentMethod,
     val cashCents: Long?,
     val changeCents: Long?,
+    /** Cliente al que se le fió (solo en ventas fiadas). */
+    val customerName: String? = null,
 )
 
 /** 300000 → "$3,000.00" */

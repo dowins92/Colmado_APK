@@ -58,6 +58,9 @@ import com.example.colmado.ui.admin.SyncDevicesScreen
 import com.example.colmado.ui.almacen.ProductsScreen
 import com.example.colmado.ui.ventas.SalesScreen
 import com.example.colmado.ui.ventas.ReturnsScreen
+import com.example.colmado.ui.ventas.CustomersScreen
+import com.example.colmado.ui.ventas.CashScreen
+import com.example.colmado.ui.ventas.SalesReportsScreen
 import com.example.colmado.ui.almacen.InventoryScreen
 import com.example.colmado.ui.almacen.OperationsScreen
 import com.example.colmado.ui.almacen.SuppliersScreen
@@ -406,6 +409,9 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         is Screen.VentaFeature -> when (screen.feature) {
             VentasFeature.VentasRealizadas -> SalesScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Devoluciones -> ReturnsScreen(session, db, deviceCode, onBack = ::pop)
+            VentasFeature.Clientes -> CustomersScreen(session, db, deviceCode, onBack = ::pop)
+            VentasFeature.CierresCaja -> CashScreen(session, db, deviceCode, onBack = ::pop)
+            VentasFeature.Reportes -> SalesReportsScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Mostrador -> {
                 // El vendedor trabaja en el área que eligió; el administrador, en la primera área de venta
                 val area = remember(session.location?.id) {

@@ -310,3 +310,14 @@ BEGIN
     INSERT INTO sync_outbox(table_name, row_id) VALUES ('stock_count_line', new.id);
 END;
 
+
+-- v7: abonos de clientes
+CREATE TRIGGER customer_payment_sync_insert AFTER INSERT ON customer_payment
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('customer_payment', new.id);
+END;
+
+CREATE TRIGGER customer_payment_sync_update AFTER UPDATE ON customer_payment
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('customer_payment', new.id);
+END;

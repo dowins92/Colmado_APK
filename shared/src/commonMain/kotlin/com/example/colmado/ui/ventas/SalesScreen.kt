@@ -207,7 +207,7 @@ private fun SummaryCard(title: String, s: SalesSummary, big: Boolean) {
             Stat("Ventas", s.count.toString())
             Stat("Ticket promedio", s.averageCents.money())
         }
-        val methods = listOf(PaymentMethod.CASH, PaymentMethod.TRANSFER, PaymentMethod.CARD, PaymentMethod.OTHER).filter { (s.byMethod[it] ?: 0) > 0 }
+        val methods = listOf(PaymentMethod.CASH, PaymentMethod.TRANSFER, PaymentMethod.CARD, PaymentMethod.CREDIT, PaymentMethod.OTHER).filter { (s.byMethod[it] ?: 0) > 0 }
         if (methods.isNotEmpty()) Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColmadoColors.Background).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

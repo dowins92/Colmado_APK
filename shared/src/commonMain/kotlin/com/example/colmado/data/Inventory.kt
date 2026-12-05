@@ -24,7 +24,7 @@ enum class DocumentType(val direction: Direction, val label: String) {
     enum class Direction { IN, OUT, MOVE, SIGNED }
 }
 
-enum class PaymentMethod { CASH, TRANSFER, CARD, OTHER }
+enum class PaymentMethod { CASH, TRANSFER, CARD, OTHER, CREDIT }
 
 data class LineInput(
     val productId: String,

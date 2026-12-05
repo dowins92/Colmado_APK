@@ -35,6 +35,13 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
     var payment by mutableStateOf(PaymentMethod.Efectivo)
     var receivedText by mutableStateOf("")
 
+    /** Cliente al que se fía (id, nombre). */
+    var customer by mutableStateOf<Pair<String, String>?>(null)
+
+    /** Caja abierta del área: sin ella no se vende. Puede abrirla otro móvil y llegar por la sincronización. */
+    var cashOpen by mutableStateOf(store?.openCash() != null)
+        private set
+
     val suspended = mutableStateListOf<SuspendedSale>()
     var message by mutableStateOf<String?>(null)
     var lastSale by mutableStateOf<CompletedSale?>(null)
@@ -82,11 +89,32 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
     }
 
     val canCharge by derivedStateOf {
-        store != null && userId != null && cart.isNotEmpty() && when (payment) {
+        store != null && userId != null && cashOpen && cart.isNotEmpty() && when (payment) {
             PaymentMethod.Efectivo -> (received ?: -1) >= total
             PaymentMethod.Mixto -> (received ?: -1) in 0..goods
+            PaymentMethod.Fiado -> customer != null
             else -> true
         }
+    }
+
+    /** Abre la caja del área con el fondo inicial indicado. */
+    fun openCash(openingText: String) {
+        val s = store ?: return
+        val cents = if (openingText.isBlank()) 0L else parseMoney(openingText) ?: run { message = "El fondo no es un importe válido"; return }
+        s.openCash(cents, userId ?: return).fold(
+            onSuccess = { cashOpen = true; message = "Caja abierta con ${cents.money()}" },
+            onFailure = { message = it.message; cashOpen = s.openCash() != null },
+        )
+    }
+
+    fun customers() = store?.customers() ?: emptyList()
+
+    fun addCustomer(name: String): Boolean {
+        val s = store ?: return false
+        return s.addCustomer(name, userId ?: return false).fold(
+            onSuccess = { id -> customer = id to name.trim(); true },
+            onFailure = { message = it.message; false },
+        )
     }
 
     private fun allowsNegative() = store?.allowsNegativeStock() == true
@@ -123,6 +151,7 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         cart.clear()
         discountPct = 0
         receivedText = ""
+        customer = null
     }
 
     fun scanBarcode() {
@@ -132,6 +161,7 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
     /** Vuelve a leer productos y existencias (p. ej. tras recibir mercancía de la dueña). */
     fun reload() {
         store?.let { s ->
+            cashOpen = s.openCash() != null
             val fresh = s.catalog()
             products = fresh
             // El carrito conserva las cantidades pero con los datos nuevos del producto
@@ -165,12 +195,14 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
             PaymentMethod.Efectivo -> listOf(PaymentInput(DbPayment.CASH, total, receivedCents = cash, changeCents = cash?.let { it - total }))
             PaymentMethod.Transferencia -> listOf(PaymentInput(DbPayment.TRANSFER, total, surchargeCents = surcharge))
             PaymentMethod.Tarjeta -> listOf(PaymentInput(DbPayment.CARD, total))
+            PaymentMethod.Fiado -> listOf(PaymentInput(DbPayment.CREDIT, total))
             PaymentMethod.Mixto -> listOfNotNull(
                 cash?.takeIf { it > 0 }?.let { PaymentInput(DbPayment.CASH, it, receivedCents = it, changeCents = 0) },
                 (transferPart + surcharge).takeIf { it > 0 }?.let { PaymentInput(DbPayment.TRANSFER, it, surchargeCents = surcharge) },
             )
         }
-        s.sell(userId!!, cart.toList(), discount, payments).fold(
+        val fiadoA = customer?.takeIf { payment == PaymentMethod.Fiado }
+        s.sell(userId!!, cart.toList(), discount, payments, fiadoA?.first).fold(
             onSuccess = { number ->
                 lastSale = CompletedSale(
                     number = number,
@@ -182,6 +214,7 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
                     method = payment,
                     cashCents = if (payment == PaymentMethod.Efectivo || payment == PaymentMethod.Mixto) cash else null,
                     changeCents = if (payment == PaymentMethod.Efectivo) change else null,
+                    customerName = fiadoA?.second,
                 )
                 clearCart()
                 payment = PaymentMethod.Efectivo
