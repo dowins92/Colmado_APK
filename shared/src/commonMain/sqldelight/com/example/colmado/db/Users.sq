@@ -85,3 +85,7 @@ INSERT OR IGNORE INTO user_location(user_id, location_id) VALUES (?, ?);
 
 unassignLocation:
 DELETE FROM user_location WHERE user_id = ? AND location_id = ?;
+
+-- Marca el usuario como cambiado (sus permisos o áreas viajan con él al sincronizar)
+touch:
+UPDATE app_user SET updated_at = ? WHERE id = ?;

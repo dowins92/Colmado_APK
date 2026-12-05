@@ -88,6 +88,7 @@ class UserService(
         val wanted = permissions.map { it.name }.toSet()
         (current - wanted).forEach { db.usersQueries.revokePermission(sellerId, it) }
         (wanted - current).forEach { db.usersQueries.grantPermission(sellerId, it) }
+        db.usersQueries.touch(clock(), sellerId)
         audit(adminId, "PERMISSIONS_CHANGED", wanted.sorted().joinToString(","), entityId = sellerId)
     }
 
@@ -95,6 +96,7 @@ class UserService(
         val current = db.usersQueries.locationsOf(sellerId).executeAsList().map { it.id }.toSet()
         (current - locationIds).forEach { db.usersQueries.unassignLocation(sellerId, it) }
         (locationIds - current).forEach { db.usersQueries.assignLocation(sellerId, it) }
+        db.usersQueries.touch(clock(), sellerId)
         audit(adminId, "AREAS_CHANGED", locationIds.size.toString(), entityId = sellerId)
     }
 
@@ -166,6 +168,10 @@ object DatabaseSeeder {
     fun ensureDefaults(db: ColmadoDatabase, deviceCode: String, now: Long = nowMillis()) = db.transaction {
         // Nomencladores básicos: unidades, categorías y motivos de ajuste
         WarehouseSettings.seedDefaults(db, deviceCode, now)
+        // Identidad del negocio: solo se sincronizan dispositivos del mismo negocio
+        if (db.settingsQueries.get(SyncEngine.KEY_BUSINESS_ID).executeAsOneOrNull() == null) {
+            db.settingsQueries.put(SyncEngine.KEY_BUSINESS_ID, newId(), now)
+        }
         if (db.locationsQueries.selectByKind("CENTRAL").executeAsList().isEmpty()) {
             db.locationsQueries.insert(newId(), "Almacén central", "CENTRAL", now, now, deviceCode)
         }

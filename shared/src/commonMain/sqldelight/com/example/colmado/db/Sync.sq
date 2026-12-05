@@ -1,0 +1,269 @@
+-- Sincronización entre dispositivos: registro de dispositivos, registro de cambios (outbox)
+-- rellenado por triggers, cursores por dispositivo y conflictos pendientes.
+-- Las existencias (stock) y la numeración local (document_sequence) no se sincronizan.
+
+CREATE TABLE device (
+    code TEXT NOT NULL PRIMARY KEY,          -- código del dispositivo (el de la licencia)
+    number INTEGER NOT NULL,                 -- número corto: 1 = móvil de la dueña; va en la numeración (VEN-02-0001)
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX device_number ON device(number);
+
+-- Registro de cambios locales: lo rellenan los triggers; cada fila dice qué registro cambió
+CREATE TABLE sync_outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    table_name TEXT NOT NULL,
+    row_id TEXT NOT NULL
+);
+
+-- Hasta dónde se han recibido los cambios de cada dispositivo (su seq)
+CREATE TABLE sync_peer (
+    device_code TEXT NOT NULL PRIMARY KEY,
+    received_seq INTEGER NOT NULL DEFAULT 0,
+    last_sync_at INTEGER
+);
+
+-- Cambios recibidos que no se pudieron aplicar (p. ej. código de barras repetido): los resuelve el administrador
+CREATE TABLE sync_conflict (
+    id TEXT NOT NULL PRIMARY KEY,
+    table_name TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    from_device TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER
+);
+
+-- Cada alta o cambio en una tabla sincronizada queda anotado en sync_outbox.
+-- Permisos y áreas de un vendedor viajan con su usuario (app_user).
+
+CREATE TRIGGER location_sync_insert AFTER INSERT ON location
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('location', new.id);
+END;
+
+CREATE TRIGGER location_sync_update AFTER UPDATE ON location
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('location', new.id);
+END;
+
+CREATE TRIGGER category_sync_insert AFTER INSERT ON category
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('category', new.id);
+END;
+
+CREATE TRIGGER category_sync_update AFTER UPDATE ON category
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('category', new.id);
+END;
+
+CREATE TRIGGER unit_sync_insert AFTER INSERT ON unit
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('unit', new.id);
+END;
+
+CREATE TRIGGER unit_sync_update AFTER UPDATE ON unit
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('unit', new.id);
+END;
+
+CREATE TRIGGER product_sync_insert AFTER INSERT ON product
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('product', new.id);
+END;
+
+CREATE TRIGGER product_sync_update AFTER UPDATE ON product
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('product', new.id);
+END;
+
+CREATE TRIGGER party_sync_insert AFTER INSERT ON party
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('party', new.id);
+END;
+
+CREATE TRIGGER party_sync_update AFTER UPDATE ON party
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('party', new.id);
+END;
+
+CREATE TRIGGER app_user_sync_insert AFTER INSERT ON app_user
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', new.id);
+END;
+
+CREATE TRIGGER app_user_sync_update AFTER UPDATE ON app_user
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', new.id);
+END;
+
+CREATE TRIGGER adjustment_reason_sync_insert AFTER INSERT ON adjustment_reason
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('adjustment_reason', new.id);
+END;
+
+CREATE TRIGGER adjustment_reason_sync_update AFTER UPDATE ON adjustment_reason
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('adjustment_reason', new.id);
+END;
+
+CREATE TRIGGER cash_session_sync_insert AFTER INSERT ON cash_session
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('cash_session', new.id);
+END;
+
+CREATE TRIGGER cash_session_sync_update AFTER UPDATE ON cash_session
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('cash_session', new.id);
+END;
+
+CREATE TRIGGER currency_sync_insert AFTER INSERT ON currency
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('currency', new.code);
+END;
+
+CREATE TRIGGER currency_sync_update AFTER UPDATE ON currency
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('currency', new.code);
+END;
+
+CREATE TRIGGER currency_purchase_sync_insert AFTER INSERT ON currency_purchase
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('currency_purchase', new.id);
+END;
+
+CREATE TRIGGER currency_purchase_sync_update AFTER UPDATE ON currency_purchase
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('currency_purchase', new.id);
+END;
+
+CREATE TRIGGER setting_sync_insert AFTER INSERT ON setting
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('setting', new.key);
+END;
+
+CREATE TRIGGER setting_sync_update AFTER UPDATE ON setting
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('setting', new.key);
+END;
+
+CREATE TRIGGER document_sync_insert AFTER INSERT ON document
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('document', new.id);
+END;
+
+CREATE TRIGGER document_sync_update AFTER UPDATE ON document
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('document', new.id);
+END;
+
+CREATE TRIGGER device_sync_insert AFTER INSERT ON device
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('device', new.code);
+END;
+
+CREATE TRIGGER device_sync_update AFTER UPDATE ON device
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('device', new.code);
+END;
+
+CREATE TRIGGER exchange_rate_sync_insert AFTER INSERT ON exchange_rate
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('exchange_rate', new.id);
+END;
+
+CREATE TRIGGER audit_log_sync_insert AFTER INSERT ON audit_log
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('audit_log', new.id);
+END;
+
+CREATE TRIGGER inventory_movement_sync_insert AFTER INSERT ON inventory_movement
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('inventory_movement', new.id);
+END;
+
+CREATE TRIGGER document_line_sync_insert AFTER INSERT ON document_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('document_line', new.id);
+END;
+
+CREATE TRIGGER payment_sync_insert AFTER INSERT ON payment
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('payment', new.id);
+END;
+
+CREATE TRIGGER user_permission_sync_insert AFTER INSERT ON user_permission
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', new.user_id);
+END;
+
+CREATE TRIGGER user_permission_sync_delete AFTER DELETE ON user_permission
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', old.user_id);
+END;
+
+CREATE TRIGGER user_location_sync_insert AFTER INSERT ON user_location
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', new.user_id);
+END;
+
+CREATE TRIGGER user_location_sync_delete AFTER DELETE ON user_location
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', old.user_id);
+END;
+
+maxSeq:
+SELECT COALESCE(MAX(seq), 0) FROM sync_outbox;
+
+-- Registros cambiados en (fromSeq, toSeq], cada uno una sola vez, en el orden de su último cambio
+changesBetween:
+SELECT table_name, row_id, MAX(seq) AS last_seq
+FROM sync_outbox
+WHERE seq > :fromSeq AND seq <= :toSeq
+GROUP BY table_name, row_id
+ORDER BY last_seq;
+
+clearOutbox:
+DELETE FROM sync_outbox;
+
+receivedFrom:
+SELECT received_seq FROM sync_peer WHERE device_code = ?;
+
+ensurePeer:
+INSERT OR IGNORE INTO sync_peer(device_code, received_seq, last_sync_at) VALUES (?, 0, NULL);
+
+markReceived:
+UPDATE sync_peer SET received_seq = MAX(received_seq, :seq), last_sync_at = :now WHERE device_code = :device;
+
+selectPeers:
+SELECT * FROM sync_peer ORDER BY device_code;
+
+insertConflict:
+INSERT INTO sync_conflict(id, table_name, row_id, reason, payload, from_device, created_at, resolved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, NULL);
+
+openConflicts:
+SELECT * FROM sync_conflict WHERE resolved_at IS NULL ORDER BY created_at;
+
+resolveConflict:
+UPDATE sync_conflict SET resolved_at = ? WHERE id = ?;
+
+selectDevices:
+SELECT * FROM device ORDER BY number;
+
+selectDevice:
+SELECT * FROM device WHERE code = ?;
+
+maxDeviceNumber:
+SELECT COALESCE(MAX(number), 0) FROM device;
+
+insertDevice:
+INSERT INTO device(code, number, name, created_at, updated_at, origin_device) VALUES (?, ?, ?, ?, ?, ?);
+
+renameDevice:
+UPDATE device SET name = ?, updated_at = ? WHERE code = ?;
