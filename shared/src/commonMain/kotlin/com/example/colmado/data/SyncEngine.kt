@@ -131,6 +131,9 @@ class SyncEngine(
     /** Cambios hechos o recibidos aquí después de [sinceSeq] (el cursor que guarda el otro dispositivo). */
     fun exportChanges(sinceSeq: Long): Changeset {
         val to = db.syncQueries.maxSeq().executeAsOne()
+        // Si el otro móvil va «por delante» (aquí se restauró una copia antigua), se le manda todo de nuevo:
+        // aplicar dos veces lo mismo no cambia nada
+        if (sinceSeq > to) return exportAll().let { Changeset(it.businessId, it.fromDevice, it.toSeq, full = false, tables = it.tables) }
         val changed = db.syncQueries.changesBetween(sinceSeq, to).executeAsList()
             .groupBy({ it.table_name }, { it.row_id })
         val tables = LinkedHashMap<String, List<Map<String, Any?>>>()

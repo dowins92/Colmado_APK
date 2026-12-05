@@ -49,6 +49,17 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Compartir copias de seguridad de la base de datos -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.respaldos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/respaldos" />
+        </provider>
+
         <!-- Escáner del QR de la tienda (ZXing): en vertical, como se sostiene el móvil -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

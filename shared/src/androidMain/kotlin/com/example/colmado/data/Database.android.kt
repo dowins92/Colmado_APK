@@ -33,3 +33,10 @@ actual fun rememberDatabase(): ColmadoDatabase {
     val context = LocalContext.current
     return remember { androidDatabase(context) }
 }
+
+/** Cierra la base del proceso (antes de reemplazar el archivo al restaurar una copia). */
+@Synchronized
+fun closeAndroidDatabase() {
+    instance?.let { runCatching { driverOf(it).close() } }
+    instance = null
+}
