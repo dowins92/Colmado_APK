@@ -88,7 +88,8 @@ fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBac
     var areaFilter by rememberSaveable { mutableStateOf(if (session.isAdmin) null else session.location?.id) }
 
     // Las ventas del día se refrescan solas (llegan también de otros móviles al sincronizar)
-    LaunchedEffect(Unit) { while (true) { delay(15_000); version++ } }
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
+    LaunchedEffect(dataVersion) { version++ } // llegan cambios de otros equipos
 
     selected?.let { id ->
         PlatformBackHandler { selected = null }
@@ -324,6 +325,10 @@ private fun SaleDetail(
             SectionTitle("Pago")
             sale.payments.forEach { p ->
                 LineRow(PaymentLabels.of(p.method), p.amount_cents.money())
+                if (p.method == "TRANSFER") {
+                    LineRow("  Código", p.reference ?: "— (venta anterior)")
+                    LineRow("  Teléfono", p.payer_phone ?: "—")
+                }
                 p.received_cents?.takeIf { it != p.amount_cents }?.let { LineRow("  Recibido", it.money()) }
                 p.change_cents?.takeIf { it > 0 }?.let { LineRow("  Cambio", it.money(), Success) }
             }

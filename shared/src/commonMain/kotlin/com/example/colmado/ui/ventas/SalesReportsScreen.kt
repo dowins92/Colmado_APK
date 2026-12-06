@@ -57,6 +57,7 @@ fun SalesReportsScreen(session: Session, db: ColmadoDatabase, deviceCode: String
     var period by rememberSaveable { mutableIntStateOf(0) }
     var areaFilter by rememberSaveable { mutableStateOf(if (session.isAdmin) null else session.location?.id) }
 
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
     val now = remember { nowMillis() }
     val (from, to) = when (period) {
         0 -> localDayStart(now) to localDayStart(now, 1)
@@ -65,14 +66,14 @@ fun SalesReportsScreen(session: Session, db: ColmadoDatabase, deviceCode: String
         3 -> localMonthStart(now) to localMonthStart(now, 1)
         else -> localMonthStart(now, -1) to localMonthStart(now)
     }
-    val list = remember(period, areaFilter) { sales.sales(from, to, areaFilter) }
+    val list = remember(period, areaFilter, dataVersion) { sales.sales(from, to, areaFilter) }
     val summary = remember(list) { sales.summary(list) }
     val top = remember(list) { sales.topProducts(list, 10) }
-    val refunds = remember(period, areaFilter) { returns.returns(from, to, areaFilter).filter { it.doc.status == "CONFIRMED" } }
-    val abonos = remember(period, areaFilter) {
+    val refunds = remember(period, areaFilter, dataVersion) { returns.returns(from, to, areaFilter).filter { it.doc.status == "CONFIRMED" } }
+    val abonos = remember(period, areaFilter, dataVersion) {
         db.customersQueries.paymentsBetween(from, to).executeAsList().filter { areaFilter == null || it.location_id == areaFilter }
     }
-    val currency = remember(period, areaFilter) {
+    val currency = remember(period, areaFilter, dataVersion) {
         areas.filter { areaFilter == null || it.id == areaFilter }
             .flatMap { a -> db.currencyPurchasesQueries.totalsAt(a.id, from, to).executeAsList() }
             .groupBy { it.currency_code }

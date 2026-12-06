@@ -106,7 +106,8 @@ class ShopHostService : Service() {
             val code = androidDeviceCode(applicationContext)
             val engine = SyncEngine(db, code)
             engine.ensureSelf("Móvil principal")
-            val token = SyncProtocol.newToken()
+            // Clave fija de la tienda: los móviles enlazados una vez se reconectan solos (sin volver a escanear)
+            val token = engine.syncSecret() ?: storeToken(applicationContext)
             val host = SyncHost(engine, token, sleep = { Thread.sleep(it) })
             val seen = HashSet<String>()
             host.onActivity = { device, received ->
@@ -123,6 +124,8 @@ class ShopHostService : Service() {
             val http = MiniHttpServer(SyncProtocol.PORT) { op, body -> host.handle(op, body) }
             http.start()
             server = http
+            // «Aquí estoy»: los móviles de venta de la misma red la encuentran solos
+            LanBeacon.announce(com.example.colmado.data.ShopBeacon(engine.businessId(), SyncProtocol.PORT, code)) { server === http }
             // El punto de acceso puede tardar un momento en tener dirección
             var addresses = localAddresses()
             repeat(10) { if (addresses.isEmpty()) { Thread.sleep(300); addresses = localAddresses() } }
@@ -175,13 +178,31 @@ class ShopHostService : Service() {
         private fun update(change: (ShopHostState) -> ShopHostState) = synchronized(lock) { state.value = change(state.value) }
 
         fun open(context: Context, hotspot: Boolean) {
+            // Con la Wi-Fi del local, se vuelve a abrir sola al abrir Colmado
+            prefs(context).edit().putBoolean(KEY_OPEN_LAN, !hotspot).apply()
             ContextCompat.startForegroundService(context, Intent(context, ShopHostService::class.java).putExtra(EXTRA_HOTSPOT, hotspot))
         }
 
         fun close(context: Context) {
+            prefs(context).edit().putBoolean(KEY_OPEN_LAN, false).apply()
             context.stopService(Intent(context, ShopHostService::class.java))
             update { ShopHostState() }
         }
+
+        /** Al abrir Colmado: si la tienda estaba abierta con la Wi-Fi del local, se vuelve a abrir. */
+        fun resumeIfWasOpen(context: Context) {
+            if (prefs(context).getBoolean(KEY_OPEN_LAN, false) && state.value.status == ShopHostStatus.Closed) runCatching { open(context, hotspot = false) }
+        }
+
+        /** Clave de la tienda: se crea una vez y se conserva (la llevan los QR y los móviles enlazados). */
+        fun storeToken(context: Context): String {
+            val p = prefs(context)
+            return p.getString(KEY_TOKEN, null) ?: SyncProtocol.newToken().also { p.edit().putString(KEY_TOKEN, it).apply() }
+        }
+
+        private const val KEY_TOKEN = "token"
+        private const val KEY_OPEN_LAN = "abierta_lan"
+        private fun prefs(context: Context) = context.getSharedPreferences("colmado_tienda", Context.MODE_PRIVATE)
 
         /** Direcciones IPv4 locales (punto de acceso y Wi-Fi), primero las del punto de acceso. */
         fun localAddresses(): List<String> = runCatching {

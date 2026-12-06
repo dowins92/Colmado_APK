@@ -55,7 +55,7 @@ class DesktopHubTest {
             val phone = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create())
             DatabaseSeeder.ensureDefaults(phone, phoneCode)
             val phoneEngine = SyncEngine(phone, phoneCode)
-            val guest = SyncGuest(phoneEngine, phoneCode, invite, transport)
+            val guest = SyncGuest(phoneEngine, phoneCode, invite, transport = transport)
             assertTrue(guest.join("Móvil de venta").ok)
             assertEquals(pcEngine.businessId(), phoneEngine.businessId())
 

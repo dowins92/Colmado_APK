@@ -55,6 +55,9 @@ data class CompletedSale(
     val changeCents: Long?,
     /** Cliente al que se le fió (solo en ventas fiadas). */
     val customerName: String? = null,
+    /** Transferencia: código del banco y teléfono de quien transfirió. */
+    val transferCode: String? = null,
+    val transferPhone: String? = null,
 )
 
 /** 300000 → "$3,000.00" */

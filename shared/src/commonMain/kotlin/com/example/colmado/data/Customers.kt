@@ -82,7 +82,11 @@ class CustomerService(
      * Registra un abono. Si se cobra en un área con la caja abierta, entra en esa caja
      * (el efectivo cuenta en el arqueo).
      */
-    fun pay(partyId: String, amountCents: Long, method: PaymentMethod, locationId: String?, notes: String?, userId: String): Result<String> {
+    fun pay(
+        partyId: String, amountCents: Long, method: PaymentMethod, locationId: String?, notes: String?, userId: String,
+        /** Transferencia: código que da la aplicación del banco y teléfono de quien transfirió (obligatorios). */
+        transferCode: String? = null, payerPhone: String? = null,
+    ): Result<String> {
         val b = balance(partyId) ?: return Result.failure(IllegalArgumentException("El cliente no existe"))
         if (method !in listOf(PaymentMethod.CASH, PaymentMethod.TRANSFER, PaymentMethod.CARD)) {
             return Result.failure(IllegalArgumentException("Forma de pago no válida para un abono"))
@@ -90,11 +94,16 @@ class CustomerService(
         if (amountCents <= 0) return Result.failure(IllegalArgumentException("Indica cuánto paga"))
         if (b.debtCents <= 0) return Result.failure(IllegalStateException("${b.party.name} no debe nada"))
         if (amountCents > b.debtCents) return Result.failure(IllegalArgumentException("${b.party.name} solo debe ${b.debtCents.moneyText()}"))
+        val transfer = method == PaymentMethod.TRANSFER
+        if (transfer) TransferProof.check(db, transferCode, payerPhone)?.let { return Result.failure(IllegalArgumentException(it)) }
         val session = locationId?.let { db.cashQueries.openAt(it).executeAsOneOrNull() }
         val now = clock()
         val id = newId()
         db.transaction {
-            db.customersQueries.insertCustomerPayment(id, partyId, locationId, session?.id, userId, method.name, amountCents, notes?.trim()?.ifBlank { null }, now, now, deviceCode)
+            db.customersQueries.insertCustomerPayment(
+                id, partyId, locationId, session?.id, userId, method.name, amountCents, notes?.trim()?.ifBlank { null }, now, now, deviceCode,
+                if (transfer) TransferProof.code(transferCode) else null, if (transfer) TransferProof.phone(payerPhone) else null,
+            )
             audit(userId, "CUSTOMER_PAID", "customer_payment", id, "${b.party.name}: $amountCents")
         }
         return Result.success(id)

@@ -56,9 +56,10 @@ private fun periodRange(index: Int, now: Long): Pair<Long, Long> = when (index) 
 @Composable
 fun ReportsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {
     val reports = remember { ReportsService(db, deviceCode) }
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
     var period by remember { mutableIntStateOf(0) }
-    val report = remember(period) { periodRange(period, nowMillis()).let { (from, to) -> reports.period(from, to) } }
-    val inventoryValue = remember {
+    val report = remember(period, dataVersion) { periodRange(period, nowMillis()).let { (from, to) -> reports.period(from, to) } }
+    val inventoryValue = remember(dataVersion) {
         val products = ProductService(db, deviceCode).all().associateBy { it.id }
         db.stockQueries.allStock().executeAsList().filter { it.qty_milli > 0 }
             .sumOf { s -> s.qty_milli * (products[s.product_id]?.cost_cents ?: 0) / Qty.ONE }
@@ -127,10 +128,11 @@ fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, on
     val alerts = remember { AlertsService(db, deviceCode) }
     val ops = remember { OperationsService(db, deviceCode) }
     val orders = remember { PurchaseOrderService(db, deviceCode) }
-    val stock = remember { alerts.stock() }
-    val transfers = remember { alerts.pendingTransfers() }
-    val pendingOrders = remember { alerts.pendingOrders() }
-    val expiring = remember { alerts.expiring(com.example.colmado.platform.todayIso()) }
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
+    val stock = remember(dataVersion) { alerts.stock() }
+    val transfers = remember(dataVersion) { alerts.pendingTransfers() }
+    val pendingOrders = remember(dataVersion) { alerts.pendingOrders() }
+    val expiring = remember(dataVersion) { alerts.expiring(com.example.colmado.platform.todayIso()) }
 
     AlmacenScaffold("Alertas", onBack) {
         if (stock.isEmpty() && transfers.isEmpty() && pendingOrders.isEmpty() && expiring.isEmpty()) {

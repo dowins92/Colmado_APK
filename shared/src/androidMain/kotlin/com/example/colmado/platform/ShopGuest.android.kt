@@ -67,3 +67,26 @@ actual fun rememberShopGuest(): ShopGuestController? {
         }
     }
 }
+
+@Composable
+actual fun rememberShopOnNetwork(businessId: String?): Boolean {
+    val context = LocalContext.current
+    var found by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(businessId) {
+        if (businessId == null) { found = false; return@LaunchedEffect }
+        while (true) {
+            found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val lock = wifi.createMulticastLock("colmado-detecta-tienda").apply { setReferenceCounted(false) }
+                runCatching { lock.acquire() }
+                try {
+                    com.example.colmado.sync.LanBeacon.find(4_000) { it.businessId == businessId } != null
+                } finally {
+                    runCatching { lock.release() }
+                }
+            }
+            kotlinx.coroutines.delay(if (found) 20_000 else 6_000)
+        }
+    }
+    return found
+}

@@ -15,6 +15,7 @@ import com.example.colmado.ui.ventas.mostrador.PaymentMethod
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -73,12 +74,47 @@ class MostradorTest {
         vm.payment = PaymentMethod.Transferencia
         assertEquals(2_000, vm.surcharge)
         assertEquals(22_000, vm.total)
+        // Sin el código del banco y el teléfono no se puede cobrar
+        assertTrue(vm.needsTransferProof)
+        assertFalse(vm.canCharge)
+        vm.transferCodeText = "tm 12345678"
+        vm.transferPhoneText = "1234"
+        assertFalse(vm.canCharge) // teléfono no válido
+        vm.transferPhoneText = "+53 5212 3456"
+        assertTrue(vm.canCharge)
         vm.charge()
         val sale = assertNotNull(vm.lastSale)
         assertEquals(2_000, sale.surchargeCents)
+        assertEquals("TM12345678", sale.transferCode)
+        assertEquals("52123456", sale.transferPhone)
         val doc = db.documentsQueries.documentsOfTypes(listOf("SALE"), 1).executeAsOne()
         assertEquals(22_000, doc.total_cents)
         assertEquals(2_000, doc.surcharge_cents)
+        val pay = db.documentsQueries.paymentsOf(doc.id).executeAsOne()
+        assertEquals("TM12345678", pay.reference)
+        assertEquals("52123456", pay.payer_phone)
+        assertTrue(vm.transferCodeText.isEmpty()) // listo para la próxima venta
+
+        // El mismo código no se puede cobrar dos veces
+        repeat(2) { vm.add(pan) }
+        vm.payment = PaymentMethod.Transferencia
+        vm.transferCodeText = "TM12345678"
+        vm.transferPhoneText = "52123456"
+        vm.charge()
+        assertTrue(vm.message?.contains("ya se cobró") == true, vm.message)
+        assertEquals(1, db.documentsQueries.documentsOfTypes(listOf("SALE"), 10).executeAsList().size)
+    }
+
+    @Test
+    fun mixtoPideLosDatosSoloSiHayParteEnTransferencia() {
+        val pan = vm.products.first { it.name == "Pan de agua" }
+        repeat(4) { vm.add(pan) } // 200
+        vm.payment = PaymentMethod.Mixto
+        vm.receivedText = "200"
+        assertFalse(vm.needsTransferProof) // todo en efectivo
+        vm.receivedText = "100"
+        assertTrue(vm.needsTransferProof)
+        assertFalse(vm.canCharge)
     }
 
     @Test

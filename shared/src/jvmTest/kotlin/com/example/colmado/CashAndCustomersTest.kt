@@ -163,8 +163,26 @@ class CashAndCustomersTest {
         // Anular el abono (administradora) devuelve la deuda
         assertNull(customers.cancelPayment(abono, admin))
         assertEquals(48_000, customers.balance(maria)!!.debtCents)
+
+        // Abono por transferencia: el código del banco y el teléfono son obligatorios
+        assertTrue(customers.pay(maria, 1_000, PaymentMethod.TRANSFER, area, null, admin).isFailure)
+        assertTrue(customers.pay(maria, 1_000, PaymentMethod.TRANSFER, area, null, admin, transferCode = "EZ998877").isFailure)
+        val porTransferencia = customers.pay(maria, 1_000, PaymentMethod.TRANSFER, area, null, admin, transferCode = "ez998877", payerPhone = "53 54445566").getOrThrow()
+        val p = db.customersQueries.customerPaymentById(porTransferencia).executeAsOne()
+        assertEquals("EZ998877", p.reference)
+        assertEquals("54445566", p.payer_phone)
+        // Aparece en la caja, una a una, para cuadrarla con el banco
+        val turno = cash.summary(cash.openAt(area)!!.id)!!
+        val t = turno.transfers.single()
+        assertEquals("EZ998877", t.code)
+        assertEquals("54445566", t.phone)
+        assertEquals(1_000, t.amountCents)
+        assertTrue(t.label.startsWith("Abono"))
+        // El mismo código no vale dos veces
+        assertTrue(customers.pay(maria, 1_000, PaymentMethod.TRANSFER, area, null, admin, transferCode = "EZ998877", payerPhone = "54445566").isFailure)
+        assertEquals(47_000, customers.balance(maria)!!.debtCents)
         assertTrue(customers.remove(maria, admin) != null) // aún debe
-        assertEquals(3, customers.history(maria).size) // compra, devolución y el abono anulado
+        assertEquals(4, customers.history(maria).size) // compra, devolución, el abono anulado y el de transferencia
     }
 
     @Test
@@ -176,7 +194,7 @@ class CashAndCustomersTest {
         d.execute(null, "INSERT INTO location VALUES ('a','Área','SALES_AREA',1,1,1,NULL,'dev')", 0)
         d.execute(null, "INSERT INTO document(id, type, number, status, location_from_id, user_id, created_at, updated_at, origin_device) VALUES ('d','SALE',1,'CONFIRMED','a','u',1,1,'dev')", 0)
         d.execute(null, "INSERT INTO payment(id, document_id, method, amount_cents, created_at, origin_device) VALUES ('p','d','CASH',500,1,'dev')", 0)
-        ColmadoDatabase.Schema.migrate(d, 6, 7).value
+        ColmadoDatabase.Schema.migrate(d, 6, ColmadoDatabase.Schema.version).value
         val migrated = createDatabase(d)
         assertEquals(500, migrated.documentsQueries.paymentsOf("d").executeAsOne().amount_cents)
         // Ya admite el fiado

@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,9 +144,12 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
 
 private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinBusiness, RestoreBackup, AdminSetup, Login, Main }
 
+/** En el PC (escritorio) la app se muestra con menú lateral fijo en lugar de las pantallas del móvil. */
+val LocalDesktopShell = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 @Preview
-fun App() {
+fun App(desktop: Boolean = false) = CompositionLocalProvider(LocalDesktopShell provides desktop) {
     ColmadoTheme {
         val store = rememberLicenseStore()
         val deviceCode = rememberDeviceCode()
@@ -394,6 +398,18 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
 
     PlatformBackHandler(enabled = stack.size > 1) { pop() }
 
+    val screenContent: @Composable () -> Unit = {
+    // PC: el inicio es el resumen del día (los módulos ya están en el menú lateral)
+    if (LocalDesktopShell.current && (stack.last() == Screen.Welcome || stack.last() == Screen.Venta)) {
+        com.example.colmado.ui.desktop.DesktopHome(
+            session, db, deviceCode,
+            onMostrador = { stack = listOf(root, Screen.VentaFeature(VentasFeature.Mostrador)) },
+            onCash = { stack = listOf(root, Screen.VentaFeature(VentasFeature.CierresCaja)) },
+            onAlerts = if (session.isAdmin) ({ stack = listOf(root, Screen.Feature(AlmacenGroup.Analisis, AlmacenFeature.Alertas)) }) else null,
+            onCustomers = { stack = listOf(root, Screen.VentaFeature(VentasFeature.Clientes)) },
+            onSales = { stack = listOf(root, Screen.VentaFeature(VentasFeature.VentasRealizadas)) },
+        )
+    } else
     when (val screen = stack.last()) {
         Screen.Welcome -> WelcomeScreen(showAdmin = session.isAdmin, onModuleSelected = {
             if (it == Module.Administracion) {
@@ -409,7 +425,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             onOpenAlmacen = { openModule(LicenseModule.Almacen, fromWelcome = false) },
             onAbout = { push(Screen.About) },
             onLogout = onLogout,
-            shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
+            shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice || !session.isAdmin }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
         )
         is Screen.VentaFeature -> when (screen.feature) {
             VentasFeature.VentasRealizadas -> SalesScreen(session, db, deviceCode, onBack = ::pop)
@@ -424,7 +440,10 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 }
                 val purchaseContext = remember(area?.id) { area?.let { CurrencyPurchaseContext(purchases, it.id, currencies.base()?.code ?: "") } }
                 val store = remember(area?.id) { area?.let { MostradorStore(db, deviceCode, it.id, it.name) } }
-                MostradorScreen(onBack = ::pop, purchases = purchaseContext, store = store, userId = session.user.id)
+                MostradorScreen(
+                    onBack = ::pop, purchases = purchaseContext, store = store, userId = session.user.id,
+                    shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice || !session.isAdmin },
+                )
             }
             else -> PlaceholderScreen(
                 title = screen.feature.title,
@@ -506,6 +525,67 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             )
         }
     }
+    }
+
+    if (LocalDesktopShell.current) {
+        // PC: menú lateral fijo con todas las secciones y barra superior
+        val current = stack.last()
+        fun go(target: Screen) { stack = listOf(root, target) }
+        val sections = buildList {
+            if (access.allows(LicenseModule.Venta)) add(
+                com.example.colmado.ui.desktop.DesktopNavSection("Área de Venta", ColmadoColors.Blue,
+                    VentasFeature.entries.map { f -> com.example.colmado.ui.desktop.DesktopNavItem("venta/${f.name}", f.title) { go(Screen.VentaFeature(f)) } })
+            )
+            if (session.isAdmin && access.allows(LicenseModule.Almacen)) add(
+                com.example.colmado.ui.desktop.DesktopNavSection("Almacén", ColmadoColors.Orange,
+                    AlmacenGroup.entries.flatMap { g -> g.features.map { f -> com.example.colmado.ui.desktop.DesktopNavItem("alm/${f.name}", f.title) { go(Screen.Feature(g, f)) } } })
+            )
+            if (session.isAdmin) add(
+                com.example.colmado.ui.desktop.DesktopNavSection("Administración", Color(0xFF8FB4FF),
+                    AdminSection.entries.map { s -> com.example.colmado.ui.desktop.DesktopNavItem("admin/${s.name}", s.title) { go(Screen.AdminPage(s)) } })
+            )
+        }
+        val (activeKey, title) = when (current) {
+            is Screen.VentaFeature -> "venta/${current.feature.name}" to current.feature.title
+            is Screen.Feature -> "alm/${current.feature.name}" to current.feature.title
+            is Screen.Group -> null to current.group.title
+            is Screen.AdminPage -> "admin/${current.section.name}" to current.section.title
+            Screen.About -> null to "Acerca de Colmado"
+            else -> "inicio" to "Inicio"
+        }
+        val host = rememberShopHost()
+        val shop = if (session.isAdmin && host != null) com.example.colmado.ui.desktop.DesktopShopStatus(
+            open = host.state.value.status is com.example.colmado.platform.ShopHostStatus.Open,
+            text = when (val st = host.state.value.status) {
+                is com.example.colmado.platform.ShopHostStatus.Open -> {
+                    // Móviles que han hablado con la tienda en el último minuto
+                    val now = com.example.colmado.data.nowMillis()
+                    val n = host.state.value.contacts.count { now - it.value < 60_000 }
+                    "Tienda abierta · " + when (n) { 0 -> "ningún móvil conectado"; 1 -> "1 móvil conectado"; else -> "$n móviles conectados" }
+                }
+                com.example.colmado.platform.ShopHostStatus.Starting -> "Abriendo la tienda…"
+                is com.example.colmado.platform.ShopHostStatus.Failed -> "Tienda sin abrir: " + st.message.take(40)
+                else -> "Tienda cerrada · toca para abrirla"
+            },
+            onClick = { go(Screen.AdminPage(AdminSection.Sync)) },
+        ) else null
+        val openAccount = com.example.colmado.ui.account.LocalOpenUserMenu.current
+        com.example.colmado.ui.desktop.DesktopShell(
+            business = access.license?.business,
+            title = title,
+            activeKey = activeKey,
+            sections = sections,
+            userName = session.user.name,
+            userRole = if (session.isAdmin) "Administrador" else "Vendedor",
+            area = session.location?.name,
+            today = com.example.colmado.platform.formatDateTime(com.example.colmado.data.nowMillis()).substringBefore(' '),
+            shop = shop,
+            onHome = { stack = listOf(root) },
+            onAccount = { openAccount?.invoke() },
+            onAbout = { push(Screen.About) },
+            onLogout = onLogout,
+        ) { screenContent() }
+    } else screenContent()
 
     blockedModule?.let { ModuleNotLicensedDialog(it, onDismiss = { blockedModule = null }) }
     deniedMessage?.let { AccessDeniedDialog(it, onDismiss = { deniedMessage = null }) }

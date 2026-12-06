@@ -253,6 +253,7 @@ private fun ChargeSection(vm: MostradorViewModel) {
         if (vm.payment == PaymentMethod.Efectivo || vm.payment == PaymentMethod.Mixto) {
             CashInput(vm)
         }
+        if (vm.needsTransferProof) TransferProofInput(vm)
         // Botón principal
         val shape = RoundedCornerShape(18.dp)
         Box(
@@ -317,6 +318,50 @@ private fun CashInput(vm: MostradorViewModel) {
                 }
             }
         }
+    }
+}
+
+/** Comprobante obligatorio de la transferencia: el código que le llegó al cliente y su teléfono. */
+@Composable
+private fun TransferProofInput(vm: MostradorViewModel) {
+    val colors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Color.White,
+        unfocusedContainerColor = Color.White,
+        focusedBorderColor = ColmadoColors.Blue,
+        unfocusedBorderColor = Color(0xFFD5DFEF),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Datos de la transferencia (obligatorios)", color = ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = vm.transferCodeText,
+                onValueChange = { t -> vm.transferCodeText = t.filter { it.isLetterOrDigit() || it == '-' }.take(40).uppercase() },
+                label = { Text("Código del banco") },
+                singleLine = true,
+                isError = vm.transferCodeText.isNotEmpty() && !vm.transferCodeOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                shape = RoundedCornerShape(14.dp),
+                colors = colors,
+                modifier = Modifier.weight(1.2f),
+            )
+            OutlinedTextField(
+                value = vm.transferPhoneText,
+                onValueChange = { t -> vm.transferPhoneText = t.filter { it.isDigit() || it == '+' || it == ' ' }.take(14) },
+                label = { Text("Teléfono") },
+                singleLine = true,
+                isError = vm.transferPhoneText.isNotEmpty() && !vm.transferPhoneOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                shape = RoundedCornerShape(14.dp),
+                colors = colors,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val hint = when {
+            !vm.transferCodeOk -> "Pídele al cliente el código que le dio la aplicación del banco"
+            !vm.transferPhoneOk -> "El teléfono desde el que transfirió: móvil de 8 cifras (5xxxxxxx)"
+            else -> null
+        }
+        if (hint != null) Text(hint, color = Muted, fontSize = 12.sp)
     }
 }
 
@@ -429,6 +474,8 @@ fun SaleCompletedDialog(sale: CompletedSale, onPrint: () -> Unit, onDone: () -> 
                 if (sale.method == PaymentMethod.Mixto && sale.cashCents != null) {
                     TotalRow("Transferencia", (sale.totalCents - sale.cashCents).money())
                 }
+                sale.transferCode?.let { TotalRow("Código de la transferencia", it) }
+                sale.transferPhone?.let { TotalRow("Teléfono", it) }
             }
         },
         confirmButton = {

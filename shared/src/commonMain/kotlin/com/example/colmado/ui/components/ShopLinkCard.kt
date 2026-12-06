@@ -34,10 +34,10 @@ import com.example.colmado.ui.theme.ColmadoColors
 fun ShopLinkCard(guest: ShopGuestController, modifier: Modifier = Modifier, background: Color = Color.White) {
     val status = guest.state.value.status
     val (text, color) = when (status) {
-        is ShopGuestStatus.Connected -> "Al día · última actualización ${formatDateTime(status.lastSync).substringAfter(' ')}" to Color(0xFF1FA34A)
+        is ShopGuestStatus.Connected -> (if (status.peers.isNotEmpty()) "Sincronizado con " + status.peers.joinToString(", ") + " · " else "Al día · ") + formatDateTime(status.lastSync).substringAfter(' ') to Color(0xFF1FA34A)
         is ShopGuestStatus.Joined -> "Datos importados" to Color(0xFF1FA34A)
         is ShopGuestStatus.Working -> status.step to Color(0xFF6B7A99)
-        is ShopGuestStatus.Reconnecting -> status.message to Color(0xFFD93025)
+        is ShopGuestStatus.Reconnecting -> status.message to Color(0xFFE08A00)
         is ShopGuestStatus.Failed -> status.message to Color(0xFFD93025)
         ShopGuestStatus.Idle -> "Sin enlazar. Pide a la dueña que abra la tienda y escanea su código." to Color(0xFF6B7A99)
     }

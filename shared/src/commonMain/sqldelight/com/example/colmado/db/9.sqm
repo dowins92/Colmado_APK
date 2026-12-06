@@ -1,0 +1,5 @@
+-- Migración 9 → 10: datos obligatorios de los pagos por transferencia (para comprobarlos con el banco).
+-- El código de la transferencia va en payment.reference; aquí, el teléfono de quien transfirió.
+ALTER TABLE payment ADD COLUMN payer_phone TEXT;
+ALTER TABLE customer_payment ADD COLUMN reference TEXT;
+ALTER TABLE customer_payment ADD COLUMN payer_phone TEXT;

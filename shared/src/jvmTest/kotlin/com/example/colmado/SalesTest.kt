@@ -48,12 +48,15 @@ class SalesTest {
     }
 
     /** Vende con el Mostrador real: [items] = nombre → unidades. */
+    private var codes = 0
+
     private fun sell(user: String, payment: UiPayment, vararg items: Pair<String, Int>) {
         com.example.colmado.data.CashService(db, device).open(area, 0, user)
         val vm = MostradorViewModel(MostradorStore(db, device, area, "Área de venta 1"), user)
         items.forEach { (name, n) -> val p = vm.products.first { it.name == name }; repeat(n) { vm.add(p) } }
         vm.payment = payment
         if (payment == UiPayment.Efectivo) vm.receivedText = (vm.total / 100 + 1).toString()
+        if (payment == UiPayment.Transferencia) { vm.transferCodeText = "TM" + nowMillis() + (codes++); vm.transferPhoneText = "52123456" }
         vm.charge()
         assertTrue(vm.lastSale != null, vm.message)
     }

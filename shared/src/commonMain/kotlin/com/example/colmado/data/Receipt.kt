@@ -42,6 +42,8 @@ data class Receipt(
                 add(ReceiptRow("TOTAL", money(sale.doc.total_cents), strong = true))
                 sale.payments.forEach { p ->
                     add(ReceiptRow(PaymentLabels.of(p.method), money(p.amount_cents)))
+                    p.reference?.takeIf { p.method == "TRANSFER" }?.let { add(ReceiptRow("Código", it)) }
+                    p.payer_phone?.takeIf { p.method == "TRANSFER" }?.let { add(ReceiptRow("Teléfono", it)) }
                     p.received_cents?.let { r -> if (r != p.amount_cents) { add(ReceiptRow("Recibido", money(r))); add(ReceiptRow("Cambio", money(p.change_cents ?: 0))) } }
                 }
             },

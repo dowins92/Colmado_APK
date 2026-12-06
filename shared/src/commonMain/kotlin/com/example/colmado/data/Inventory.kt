@@ -50,6 +50,8 @@ data class PaymentInput(
     val rateMicro: Long? = null,
     val amountCurrencyCents: Long? = null,
     val surchargeCents: Long = 0,
+    /** Transferencia: teléfono de quien transfirió (el código del banco va en [reference]). */
+    val payerPhone: String? = null,
 )
 
 data class DocumentInput(
@@ -120,9 +122,12 @@ class InventoryService(
                     if (!pending) applyLine(input, docId, lineId, line, now)
                 }
                 input.payments.forEach { p ->
+                    val transfer = p.method == PaymentMethod.TRANSFER
                     db.documentsQueries.insertPayment(
-                        newId(), docId, p.method.name, p.amountCents, p.receivedCents, p.changeCents, p.reference, now, deviceCode,
+                        newId(), docId, p.method.name, p.amountCents, p.receivedCents, p.changeCents,
+                        if (transfer) TransferProof.code(p.reference) ?: p.reference else p.reference, now, deviceCode,
                         p.currencyCode, p.rateMicro, p.amountCurrencyCents, p.surchargeCents,
+                        if (transfer) TransferProof.phone(p.payerPhone) ?: p.payerPhone else p.payerPhone,
                     )
                 }
                 if (!pending) db.documentsQueries.markConfirmed(now, docId)
@@ -197,6 +202,10 @@ class InventoryService(
         if (input.lines.any { it.qtyMilli == 0L }) return "Hay líneas con cantidad cero"
         if (input.type.direction != DocumentType.Direction.SIGNED && input.lines.any { it.qtyMilli < 0 }) return "Las cantidades deben ser positivas"
         if (input.type == DocumentType.ADJUSTMENT && input.reasonId == null) return "Elige el motivo del ajuste"
+        // Venta cobrada por transferencia: el código del banco y el teléfono son obligatorios
+        if (input.type == DocumentType.SALE) input.payments.filter { it.method == PaymentMethod.TRANSFER }.forEach { p ->
+            TransferProof.check(db, p.reference, p.payerPhone)?.let { return it }
+        }
         return when (input.type.direction) {
             DocumentType.Direction.OUT -> if (input.fromLocationId == null) "Falta la ubicación de origen" else null
             DocumentType.Direction.IN, DocumentType.Direction.SIGNED -> if (input.toLocationId == null) "Falta la ubicación de destino" else null

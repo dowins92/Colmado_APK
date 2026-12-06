@@ -57,11 +57,10 @@ fun SyncDevicesScreen(
     val conflicts = remember(tick) { engine.openConflicts().size }
 
     AdminScaffold("Sincronizar móviles", onBack) {
-        if (guest != null) {
-            // Móvil de venta: aquí no se abre la tienda, se enlaza con la de la dueña
-            com.example.colmado.ui.components.ShopLinkCard(guest)
-        } else if (host == null) {
-            AdminCard {
+        // Enlace con otros equipos del negocio (PC u otro móvil): se ve encima, pero la dueña siempre puede abrir su tienda
+        if (guest != null) com.example.colmado.ui.components.ShopLinkCard(guest)
+        if (host == null) {
+            if (guest == null) AdminCard {
                 SectionTitle("Solo en Android", "La tienda abierta (punto de acceso y QR) solo funciona en el móvil Android de la dueña.")
             }
         } else {

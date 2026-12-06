@@ -86,6 +86,8 @@ fun MostradorScreen(
     purchases: CurrencyPurchaseContext? = null,
     store: MostradorStore? = null,
     userId: String? = null,
+    /** Móvil de venta: enlace con la tienda (indicador y botón para escanear el código). */
+    shopLink: com.example.colmado.platform.ShopGuestController? = null,
     vm: MostradorViewModel = viewModel(key = (store?.locationId ?: "sin-area") + "|" + userId) { MostradorViewModel(store, userId) },
 ) {
     var cartOpen by rememberSaveable { mutableStateOf(false) }
@@ -94,7 +96,8 @@ fun MostradorScreen(
     val session = LocalSession.current
     val canBuyCurrency = purchases != null && session?.can(SellerPermission.BUY_CURRENCY) == true
     // Existencias al día: lo que llega por sincronización (salidas de la dueña) aparece solo
-    LaunchedEffect(vm) { while (true) { delay(8_000); vm.reload() } }
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
+    LaunchedEffect(vm, dataVersion) { vm.reload() } // precios y existencias de otros equipos
 
     BoxWithConstraints(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         val wide = maxWidth >= 840.dp
@@ -108,6 +111,7 @@ fun MostradorScreen(
                 onBack = onBack,
                 onOpenSuspended = { showSuspended = true },
                 onBuyCurrency = if (canBuyCurrency && (store == null || vm.cashOpen)) ({ showBuyCurrency = true }) else null,
+                shopLink = shopLink,
             )
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
@@ -216,6 +220,7 @@ private fun MostradorTopBar(
     onBack: () -> Unit,
     onOpenSuspended: () -> Unit,
     onBuyCurrency: (() -> Unit)?,
+    shopLink: com.example.colmado.platform.ShopGuestController? = null,
 ) {
     Column {
         Row(
@@ -233,7 +238,25 @@ private fun MostradorTopBar(
             ) { Chevron(Modifier.size(24.dp), pointsLeft = true) }
             Column(Modifier.weight(1f)) {
                 Text("Mostrador", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("$pointOfSale · Punto de venta", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                Text("$pointOfSale · Punto de venta", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            // Enlace con la tienda: siempre a mano para el vendedor (verde = al día; si no, toca para escanear)
+            shopLink?.let { g ->
+                val status = g.state.value.status
+                val ok = status is com.example.colmado.platform.ShopGuestStatus.Connected
+                val busy = status is com.example.colmado.platform.ShopGuestStatus.Working || status is com.example.colmado.platform.ShopGuestStatus.Reconnecting
+                Row(
+                    Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50))
+                        .background(if (ok) Color(0xFF1FA34A) else if (busy) Color(0xFFE08A00) else Color.White)
+                        .clickable(enabled = !ok && !busy) { g.scanAndConnect() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (ok) "● Al día" else if (busy) "● Buscando" else "Conectar",
+                        color = if (ok || busy) Color.White else ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             if (suspendedCount > 0) {
                 Row(

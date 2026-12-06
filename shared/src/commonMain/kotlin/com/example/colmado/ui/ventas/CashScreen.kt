@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +69,8 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
             .filter { session.isAdmin || it.id == session.location?.id }
     }
     // Lo vendido en otros móviles llega por la sincronización: se refresca solo
-    LaunchedEffect(Unit) { while (true) { delay(10_000); version++ } }
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
+    LaunchedEffect(dataVersion) { version++ } // llegan cambios de otros equipos
 
     selected?.let { id ->
         PlatformBackHandler { selected = null; version++ }
@@ -207,6 +209,24 @@ private fun CashDetail(id: String, cash: CashService, session: Session, tick: In
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
             Line("Total vendido", s.salesCents.money())
         }
+        // Cada transferencia con su código y teléfono, para cuadrarlas con la cuenta del banco
+        if (s.transfers.isNotEmpty()) AdminCard {
+            SectionTitle("Transferencias del turno (${s.transfers.size})", "Compáralas con los avisos del banco: código, teléfono e importe.")
+            s.transfers.forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.code ?: "Sin código (venta anterior)", color = if (t.code == null) Warning else ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${formatDateTime(t.at).substringAfter(' ')} · ${t.phone ?: "sin teléfono"} · ${t.label}",
+                            color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(t.amountCents.money(), color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
+            Line("Total por transferencia", s.transfersTotalCents.money())
+        }
         if (s.sellers.isNotEmpty()) AdminCard {
             SectionTitle("Quién vendió")
             s.sellers.forEach { v -> Line("${v.name} (${v.sales})", v.totalCents.money()) }
@@ -319,6 +339,14 @@ private fun cashText(s: CashSummary): String = buildString {
     appendLine("Tarjeta: ${s.cardCents.money()}")
     appendLine("Fiado: ${s.creditCents.money()}")
     s.foreign.forEach { appendLine("${it.code} en caja: ${it.totalCents.plain()}") }
+    if (s.transfers.isNotEmpty()) {
+        appendLine()
+        appendLine("Transferencias del turno (${s.transfers.size}):")
+        s.transfers.forEach { t ->
+            appendLine("${formatDateTime(t.at).substringAfter(' ')}  ${t.code ?: "sin código"}  ${t.phone ?: "sin teléfono"}  ${t.amountCents.money()}  (${t.label})")
+        }
+        appendLine("Total por transferencia: ${s.transfersTotalCents.money()}")
+    }
     val left = s.remaining.filter { it.qtyMilli > 0 }
     if (s.remaining.isNotEmpty()) {
         appendLine()

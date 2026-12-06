@@ -83,3 +83,11 @@ SELECT currency_code, COUNT(*) AS purchases, COALESCE(SUM(amount_currency_cents)
 FROM currency_purchase
 WHERE cash_session_id = ? AND status = 'CONFIRMED'
 GROUP BY currency_code;
+
+-- Transferencias cobradas en ventas de un turno, una a una (para cuadrarlas con el banco)
+sessionTransfers:
+SELECT payment.reference, payment.payer_phone, payment.amount_cents, payment.created_at, document.number, document.user_id
+FROM payment
+JOIN document ON document.id = payment.document_id
+WHERE document.cash_session_id = ? AND document.status = 'CONFIRMED' AND document.type = 'SALE' AND payment.method = 'TRANSFER'
+ORDER BY payment.created_at;

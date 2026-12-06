@@ -101,6 +101,19 @@ class SyncEngine(
     fun businessId(): String = db.settingsQueries.get(KEY_BUSINESS_ID).executeAsOneOrNull()
         ?: error("El negocio no tiene identificador (falta inicializar la base)")
 
+    /**
+     * Clave del negocio para sincronizar sin códigos: todos los equipos que tienen los datos del
+     * negocio la calculan igual (a partir del negocio y de su administrador, que nunca se anuncian
+     * en la red). Un equipo vacío no la tiene: se une con el QR, una copia o el PIN de la dueña.
+     */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun syncSecret(): String? {
+        val business = db.settingsQueries.get(KEY_BUSINESS_ID).executeAsOneOrNull() ?: return null
+        val admin = db.usersQueries.selectAdmin().executeAsList().minByOrNull { it.created_at } ?: return null
+        val digest = SyncCrypto.sha256("colmado-negocio:$business:${admin.id}".encodeToByteArray())
+        return kotlin.io.encoding.Base64.UrlSafe.withPadding(kotlin.io.encoding.Base64.PaddingOption.ABSENT).encode(digest.copyOf(16))
+    }
+
     /** Número corto de este dispositivo (1 = el de la dueña), o null si aún no está registrado. */
     fun deviceNumber(): Long? = db.syncQueries.selectDevice(deviceCode).executeAsOneOrNull()?.number
 
@@ -166,6 +179,7 @@ class SyncEngine(
             return ApplyResult(0, 0, 0, "Los datos son de otro negocio: no se pueden mezclar")
         }
         return db.transactionWithResult { applyRows(changeset) }
+            .also { if (it.applied > 0) DataChanges.notifyChanged() }
     }
 
     /** Este dispositivo tiene datos propios (administrador, documentos o actividad) y no puede unirse a otro negocio. */
@@ -185,7 +199,7 @@ class SyncEngine(
             // Todo lo recibido ya lo tiene el negocio: no hace falta devolverlo
             db.syncQueries.clearOutbox()
             result
-        }
+        }.also { if (it.ok) DataChanges.notifyChanged() }
     }
 
     private fun applyRows(cs: Changeset): ApplyResult {

@@ -20,6 +20,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Móvil de la vendedora: si estaba enlazado a la tienda de la jornada, se reconecta solo
         ShopGuestService.resumeIfActive(this)
+        com.example.colmado.sync.ShopHostService.resumeIfWasOpen(this)
 
         setContent {
             App()

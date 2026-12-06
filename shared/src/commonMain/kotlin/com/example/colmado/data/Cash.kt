@@ -6,6 +6,13 @@ import com.example.colmado.db.ColmadoDatabase
 /** Lo que vendió cada persona en un turno (la caja es del área: pueden vender el vendedor y la administradora). */
 data class CashSeller(val userId: String, val name: String, val sales: Int, val totalCents: Long)
 
+/**
+ * Una transferencia cobrada en el turno (venta o abono de fiado), con el código del banco y el
+ * teléfono de quien transfirió, para cuadrarla con la cuenta. [code] es null en ventas anteriores
+ * a que fuera obligatorio.
+ */
+data class CashTransfer(val at: Long, val label: String, val code: String?, val phone: String?, val amountCents: Long)
+
 /** Un producto que queda en el mostrador (área de venta). */
 data class RemainingItem(val productId: String, val name: String, val unit: String, val qtyMilli: Long, val priceCents: Long) {
     val valueCents: Long get() = qtyMilli * priceCents / Qty.ONE
@@ -44,7 +51,10 @@ data class CashSummary(
     val sellers: List<CashSeller>,
     /** Lo que queda en el mostrador: al cerrar, lo que quedó ese día; con la caja abierta, lo de ahora. */
     val remaining: List<RemainingItem>,
+    /** Cada transferencia del turno (ventas y abonos), en orden. */
+    val transfers: List<CashTransfer> = emptyList(),
 ) {
+    val transfersTotalCents: Long get() = transfers.sumOf { it.amountCents }
     val remainingValueCents: Long get() = remaining.sumOf { it.valueCents }
     val open: Boolean get() = session.closed_at == null
     val expectedCents: Long get() = session.opening_cents + cashSalesCents + cashAbonosCents - refundsCents - currencyPaidCents
@@ -125,6 +135,13 @@ class CashService(
             },
             sellers = sellers,
             remaining = remainingOf(s),
+            transfers = (
+                db.cashQueries.sessionTransfers(sessionId).executeAsList().map {
+                    CashTransfer(it.created_at, "Venta · ${operations.userName(it.user_id)}", it.reference, it.payer_phone, it.amount_cents)
+                } + db.customersQueries.sessionCustomerTransfers(sessionId).executeAsList().map {
+                    CashTransfer(it.created_at, "Abono · ${it.name}", it.reference, it.payer_phone, it.amount_cents)
+                }
+            ).sortedBy { it.at },
         )
     }
 

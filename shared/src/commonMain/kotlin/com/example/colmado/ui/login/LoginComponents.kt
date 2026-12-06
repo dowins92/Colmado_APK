@@ -1,5 +1,12 @@
 package com.example.colmado.ui.login
 
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -130,7 +137,20 @@ internal fun PinPad(
     modifier: Modifier = Modifier,
 ) {
     val rows = listOf("123", "456", "789")
-    Column(modifier.widthIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // También con el teclado físico (PC o teclado conectado): cifras, borrar y Enter
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val keys = Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val digit = DIGIT_KEYS[e.key]
+        when {
+            digit != null -> { onDigit(digit); true }
+            e.key == Key.Backspace || e.key == Key.Delete -> { onDelete(); true }
+            e.key == Key.Enter || e.key == Key.NumPadEnter -> { if (confirmEnabled) onConfirm(); true }
+            else -> false
+        }
+    }
+    Column(modifier.then(keys).widthIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         rows.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach { d -> PadKey(d.toString()) { onDigit(d) } }
@@ -163,3 +183,11 @@ private fun PadKey(
         contentAlignment = Alignment.Center,
     ) { Text(label, color = textColor, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
 }
+
+/** Teclas de cifras (fila de arriba y teclado numérico). */
+private val DIGIT_KEYS: Map<Key, Char> = mapOf(
+    Key.Zero to '0', Key.One to '1', Key.Two to '2', Key.Three to '3', Key.Four to '4',
+    Key.Five to '5', Key.Six to '6', Key.Seven to '7', Key.Eight to '8', Key.Nine to '9',
+    Key.NumPad0 to '0', Key.NumPad1 to '1', Key.NumPad2 to '2', Key.NumPad3 to '3', Key.NumPad4 to '4',
+    Key.NumPad5 to '5', Key.NumPad6 to '6', Key.NumPad7 to '7', Key.NumPad8 to '8', Key.NumPad9 to '9',
+)

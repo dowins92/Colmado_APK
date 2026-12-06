@@ -11,7 +11,7 @@ sealed interface ShopGuestStatus {
     /** Unido al negocio: recibió [rows] registros. */
     data class Joined(val rows: Int) : ShopGuestStatus
     /** Enlazado y al día; [lastSync] es la hora del último intercambio. */
-    data class Connected(val lastSync: Long, val received: Int, val sent: Int) : ShopGuestStatus
+    data class Connected(val lastSync: Long, val received: Int, val sent: Int, val peers: List<String> = emptyList()) : ShopGuestStatus
     /** Se perdió la conexión: sigue reintentando. */
     data class Reconnecting(val message: String) : ShopGuestStatus
     data class Failed(val message: String) : ShopGuestStatus
@@ -36,3 +36,10 @@ interface ShopGuestController {
 /** Controlador del enlace con la tienda, o null si esta plataforma no lo admite. */
 @Composable
 expect fun rememberShopGuest(): ShopGuestController?
+
+/**
+ * ¿Está la tienda de este negocio ([businessId]) anunciándose en la red local? Sirve para avisar
+ * al móvil que aún no está enlazado. Con [businessId] null no busca.
+ */
+@Composable
+expect fun rememberShopOnNetwork(businessId: String?): Boolean

@@ -29,6 +29,22 @@ import com.example.colmado.ui.theme.ColmadoColors
 /** Barra superior azul marino con botón atrás y franja del color del módulo. */
 @Composable
 fun ModuleTopBar(title: String, accent: Color, onBack: () -> Unit) {
+    // PC: el título ya está en la barra superior; aquí solo una línea discreta para volver
+    if (com.example.colmado.LocalDesktopShell.current) {
+        Row(
+            Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "‹ Volver", color = ColmadoColors.Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClick = onBack)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Text(title, color = Color(0xFF6B7A99), fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(accent))
+        return
+    }
     Column {
         Row(
             Modifier

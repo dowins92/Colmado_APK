@@ -12,7 +12,10 @@ CREATE TABLE customer_payment (
     status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    origin_device TEXT NOT NULL
+    origin_device TEXT NOT NULL,
+    -- v10: transferencia: código que da la aplicación del banco y teléfono de quien transfirió
+    reference TEXT,
+    payer_phone TEXT
 );
 
 CREATE INDEX customer_payment_party ON customer_payment(party_id, created_at);
@@ -20,8 +23,8 @@ CREATE INDEX customer_payment_session ON customer_payment(cash_session_id);
 
 insertCustomerPayment:
 INSERT INTO customer_payment(id, party_id, location_id, cash_session_id, user_id, method, amount_cents, notes, status,
-                             created_at, updated_at, origin_device)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?);
+                             created_at, updated_at, origin_device, reference, payer_phone)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?, ?, ?);
 
 customerPaymentsOf:
 SELECT * FROM customer_payment WHERE party_id = ? ORDER BY created_at DESC;
@@ -63,3 +66,11 @@ GROUP BY method;
 -- Compras y devoluciones de un cliente
 documentsOfCustomer:
 SELECT * FROM document WHERE party_id = ? AND type IN ('SALE', 'SALE_RETURN') ORDER BY created_at DESC LIMIT ?;
+
+-- Abonos por transferencia de un turno, uno a uno, con el nombre del cliente
+sessionCustomerTransfers:
+SELECT customer_payment.reference, customer_payment.payer_phone, customer_payment.amount_cents, customer_payment.created_at, party.name
+FROM customer_payment
+JOIN party ON party.id = customer_payment.party_id
+WHERE customer_payment.cash_session_id = ? AND customer_payment.status = 'CONFIRMED' AND customer_payment.method = 'TRANSFER'
+ORDER BY customer_payment.created_at;

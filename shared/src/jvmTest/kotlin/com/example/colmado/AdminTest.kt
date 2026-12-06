@@ -96,7 +96,7 @@ class AdminTest {
         val sale = inventory.post(
             DocumentInput(
                 DocumentType.SALE, admin, listOf(LineInput(product, Qty.units(2), unitPriceCents = 5_000)), fromLocationId = area,
-                payments = listOf(PaymentInput(PaymentMethod.TRANSFER, 10_000, surchargeCents = surcharge)),
+                payments = listOf(PaymentInput(PaymentMethod.TRANSFER, 10_000, surchargeCents = surcharge, reference = "TM0001", payerPhone = "52123456")),
             )
         )
         assertIs<PostResult.Posted>(sale)

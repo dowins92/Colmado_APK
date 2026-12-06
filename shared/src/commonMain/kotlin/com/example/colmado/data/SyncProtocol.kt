@@ -49,8 +49,24 @@ data class ShopInvite(
     }
 }
 
+/** Aviso de una tienda abierta en la red local: de qué negocio es y en qué puerto escucha. */
+data class ShopBeacon(val businessId: String, val port: Int, val hostDevice: String)
+
 object SyncProtocol {
     const val PORT = 8765
+
+    /** Puerto UDP en el que la tienda abierta se anuncia a los móviles de la misma red. */
+    const val BEACON_PORT = 8766
+    private const val BEACON_PREFIX = "COLMADO-TIENDA1"
+
+    /** Texto del aviso (sin secretos: la clave de la tienda nunca viaja por aquí). */
+    fun beacon(b: ShopBeacon): String = "$BEACON_PREFIX|${b.businessId}|${b.port}|${b.hostDevice}"
+
+    fun parseBeacon(text: String): ShopBeacon? {
+        val p = text.trim().split('|')
+        if (p.size != 4 || p[0] != BEACON_PREFIX) return null
+        return ShopBeacon(p[1].ifBlank { return null }, p[2].toIntOrNull() ?: return null, p[3])
+    }
 
     /** Token aleatorio de la sesión (128 bits), apto para un QR. */
     @OptIn(ExperimentalEncodingApi::class)
@@ -97,13 +113,19 @@ class SyncHost(
         val response: Map<String, Any?> = try {
             touch(device)
             when (op) {
-                "hello" -> mapOf(
+                "hello" -> {
+                    // Un equipo del mismo negocio (conoce la clave) que aún no estaba registrado aquí: se registra solo
+                    if (engine.devices().none { it.code == device }) {
+                        (request["name"] as? String)?.takeIf { it.isNotBlank() }?.let { engine.registerDevice(device, it.take(40)) }
+                    }
+                    mapOf(
                     "business" to engine.businessId(),
                     "host" to engine.deviceNumber(),
                     "registered" to (engine.devices().any { it.code == device }),
                     "received" to engine.receivedFrom(device),
                     "seq" to engine.currentSeq(),
                 )
+                }
                 "join" -> {
                     val name = request["name"] as? String ?: "Móvil"
                     engine.ensureSelf("Móvil principal")
@@ -167,6 +189,8 @@ class SyncGuest(
     private val engine: SyncEngine,
     private val deviceCode: String,
     private val invite: ShopInvite,
+    /** Nombre con el que este equipo se registra en los demás (si aún no lo conocen). */
+    private val deviceName: String? = null,
     private val transport: (op: String, body: ByteArray) -> ByteArray,
 ) {
     private val key = SyncProtocol.keyFor(invite.token)
@@ -187,7 +211,7 @@ class SyncGuest(
 
     /** Intercambio completo en los dos sentidos: envía lo de aquí y recibe lo de la dueña. */
     fun sync(): SyncSummary = try {
-        val hello = call("hello", emptyMap())
+        val hello = call("hello", if (deviceName != null) mapOf("name" to deviceName) else emptyMap())
         when {
             hello["business"] != engine.businessId() -> SyncSummary(0, 0, 0, "Ese móvil es de otro negocio")
             hello["registered"] != true -> SyncSummary(0, 0, 0, "Este móvil aún no está unido al negocio")

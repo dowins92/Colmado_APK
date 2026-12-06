@@ -73,6 +73,15 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         }
     }
 
+    /** Comprobante de la transferencia (obligatorio): código que da el banco y teléfono de quien transfirió. */
+    var transferCodeText by mutableStateOf("")
+    var transferPhoneText by mutableStateOf("")
+
+    /** ¿Hay una parte pagada por transferencia? Entonces se piden su código y el teléfono. */
+    val needsTransferProof by derivedStateOf { transferPart > 0 }
+    val transferCodeOk by derivedStateOf { com.example.colmado.data.TransferProof.code(transferCodeText) != null }
+    val transferPhoneOk by derivedStateOf { com.example.colmado.data.TransferProof.phone(transferPhoneText) != null }
+
     /** Recargo por pagar con transferencia: lo paga el cliente y se suma al total. */
     val surcharge by derivedStateOf { if (transferPart > 0) store?.transferSurcharge(transferPart) ?: 0 else 0L }
     val surchargePct: String get() = store?.surchargeBp()?.let { bp -> (bp / 100).toString() + (bp % 100).takeIf { it > 0 }?.let { ",${it.toString().padStart(2, '0').trimEnd('0')}" }.orEmpty() } ?: "0"
@@ -94,7 +103,7 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
             PaymentMethod.Mixto -> (received ?: -1) in 0..goods
             PaymentMethod.Fiado -> customer != null
             else -> true
-        }
+        } && (!needsTransferProof || (transferCodeOk && transferPhoneOk))
     }
 
     /** Abre la caja del área con el fondo inicial indicado. */
@@ -152,6 +161,8 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         discountPct = 0
         receivedText = ""
         customer = null
+        transferCodeText = ""
+        transferPhoneText = ""
     }
 
     /**
@@ -214,16 +225,20 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         if (!canCharge) return
         val s = store ?: return
         val cash = received
+        val code = com.example.colmado.data.TransferProof.code(transferCodeText)
+        val phone = com.example.colmado.data.TransferProof.phone(transferPhoneText)
+        fun transfer(amount: Long) = PaymentInput(DbPayment.TRANSFER, amount, surchargeCents = surcharge, reference = code, payerPhone = phone)
         val payments = when (payment) {
             PaymentMethod.Efectivo -> listOf(PaymentInput(DbPayment.CASH, total, receivedCents = cash, changeCents = cash?.let { it - total }))
-            PaymentMethod.Transferencia -> listOf(PaymentInput(DbPayment.TRANSFER, total, surchargeCents = surcharge))
+            PaymentMethod.Transferencia -> listOf(transfer(total))
             PaymentMethod.Tarjeta -> listOf(PaymentInput(DbPayment.CARD, total))
             PaymentMethod.Fiado -> listOf(PaymentInput(DbPayment.CREDIT, total))
             PaymentMethod.Mixto -> listOfNotNull(
                 cash?.takeIf { it > 0 }?.let { PaymentInput(DbPayment.CASH, it, receivedCents = it, changeCents = 0) },
-                (transferPart + surcharge).takeIf { it > 0 }?.let { PaymentInput(DbPayment.TRANSFER, it, surchargeCents = surcharge) },
+                (transferPart + surcharge).takeIf { it > 0 }?.let { transfer(it) },
             )
         }
+        val proof = (code to phone).takeIf { needsTransferProof }
         val fiadoA = customer?.takeIf { payment == PaymentMethod.Fiado }
         s.sell(userId!!, cart.toList(), discount, payments, fiadoA?.first).fold(
             onSuccess = { number ->
@@ -238,6 +253,8 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
                     cashCents = if (payment == PaymentMethod.Efectivo || payment == PaymentMethod.Mixto) cash else null,
                     changeCents = if (payment == PaymentMethod.Efectivo) change else null,
                     customerName = fiadoA?.second,
+                    transferCode = proof?.first,
+                    transferPhone = proof?.second,
                 )
                 clearCart()
                 payment = PaymentMethod.Efectivo

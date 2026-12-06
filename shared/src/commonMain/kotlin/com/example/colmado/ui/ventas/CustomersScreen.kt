@@ -202,8 +202,8 @@ private fun CustomerDetail(
     if (paying && balance != null) PayDialog(
         name = balance.party.name, debtCents = balance.debtCents,
         onDismiss = { paying = false },
-    ) { cents, method, note ->
-        customers.pay(balance.party.id, cents, method, areaId, note, session.user.id).fold(
+    ) { cents, method, note, code, phone ->
+        customers.pay(balance.party.id, cents, method, areaId, note, session.user.id, transferCode = code, payerPhone = phone).fold(
             { paying = false; notice = "Abono de ${cents.money()} registrado"; version++; null },
             { it.message },
         )
@@ -227,10 +227,15 @@ private fun CustomerDetail(
 
 /** Diálogo de abono: cuánto paga y cómo. Devuelve el error, o null si se registró. */
 @Composable
-private fun PayDialog(name: String, debtCents: Long, onDismiss: () -> Unit, onPay: (Long, PaymentMethod, String?) -> String?) {
+private fun PayDialog(
+    name: String, debtCents: Long, onDismiss: () -> Unit,
+    onPay: (Long, PaymentMethod, String?, String?, String?) -> String?,
+) {
     var amount by remember { mutableStateOf("") }
     var method by remember { mutableStateOf(PaymentMethod.CASH) }
     var note by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -248,6 +253,11 @@ private fun PayDialog(name: String, debtCents: Long, onDismiss: () -> Unit, onPa
                         Choice(PaymentLabels.of(m.name), method == m, ColmadoColors.Blue) { method = m }
                     }
                 }
+                if (method == PaymentMethod.TRANSFER) {
+                    // Obligatorio: lo que la aplicación del banco le dio a quien transfirió
+                    Field("Código de la transferencia", code, { code = it.filter { c -> c.isLetterOrDigit() || c == '-' }.take(40).uppercase(); error = null })
+                    Field("Teléfono de quien transfirió", phone, { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(14); error = null }, keyboard = KeyboardType.Phone)
+                }
                 Field("Nota (opcional)", note, { note = it.take(80) })
                 if (method == PaymentMethod.CASH) Text("El efectivo entra en la caja abierta del área.", color = Muted, fontSize = 12.sp)
                 Notice(error, true)
@@ -256,7 +266,9 @@ private fun PayDialog(name: String, debtCents: Long, onDismiss: () -> Unit, onPa
         confirmButton = {
             TextButton(onClick = {
                 val cents = parseCents(amount)
-                error = if (cents == null || cents <= 0) "Indica cuánto paga" else onPay(cents, method, note)
+                error = if (cents == null || cents <= 0) "Indica cuánto paga"
+                else if (method == PaymentMethod.TRANSFER) onPay(cents, method, note, code, phone)
+                else onPay(cents, method, note, null, null)
             }) { Text("Registrar abono", color = Success, fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },

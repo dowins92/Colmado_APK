@@ -32,13 +32,14 @@ object DesktopShopHost : ShopHostController {
 
     override fun open(hotspot: Boolean) {
         if (server != null) return
+        prefs.putBoolean("cerrada_a_mano", false)
         update { it.copy(status = ShopHostStatus.Starting, log = emptyList()) }
         thread(name = "colmado-tienda-pc", isDaemon = true) {
             try {
                 val code = desktopDeviceCode()
                 val engine = SyncEngine(desktopDatabase(), code)
                 engine.ensureSelf("PC de la tienda")
-                val token = SyncProtocol.newToken()
+                val token = engine.syncSecret() ?: storeToken()
                 val host = SyncHost(engine, token, sleep = { Thread.sleep(it) })
                 val seen = HashSet<String>()
                 host.onActivity = { device, received ->
@@ -49,13 +50,15 @@ object DesktopShopHost : ShopHostController {
                         seen.add(device) -> "$time · $name se conectó"
                         else -> null
                     }
-                    update { it.copy(contacts = host.lastContact, log = if (line != null) (listOf(line) + it.log).take(30) else it.log) }
+                    update { it.copy(contacts = it.contacts + host.lastContact, log = if (line != null) (listOf(line) + it.log).take(30) else it.log) }
                 }
                 val addresses = localAddresses()
                 if (addresses.isEmpty()) return@thread fail("Este PC no está conectado a ninguna red. Conéctalo a la Wi-Fi o al cable del local.")
                 val http = MiniHttpServer(SyncProtocol.PORT) { op, body -> host.handle(op, body) }
                 http.start()
                 server = http
+                // «Aquí estoy»: los móviles de la misma red la encuentran solos
+                com.example.colmado.sync.LanBeacon.announce(com.example.colmado.data.ShopBeacon(engine.businessId(), SyncProtocol.PORT, code)) { server === http }
                 val invite = ShopInvite(null, null, addresses, SyncProtocol.PORT, token, engine.businessId(), code, null)
                 update { it.copy(status = ShopHostStatus.Open(invite, hotspot = false)) }
             } catch (e: java.net.BindException) {
@@ -67,8 +70,33 @@ object DesktopShopHost : ShopHostController {
     }
 
     override fun close() {
+        // Solo queda cerrada si la cierra la dueña; si no, se abre sola al abrir Colmado
+        prefs.putBoolean("cerrada_a_mano", true)
         server?.stop(); server = null
         update { ShopHostState() }
+    }
+
+    private val prefs = java.util.prefs.Preferences.userRoot().node("colmado/tienda")
+
+    /** Clave fija de la tienda: los móviles enlazados una vez se reconectan solos. */
+    private fun storeToken(): String = prefs.get("token", null) ?: SyncProtocol.newToken().also { prefs.put("token", it) }
+
+    /**
+     * El PC es el centro del negocio: la tienda se abre sola en cuanto el negocio está configurado
+     * (y se reintenta si no había red), salvo que la dueña la haya cerrado a mano.
+     */
+    fun autoOpen() {
+        if (server != null || prefs.getBoolean("cerrada_a_mano", false)) return
+        if (state.value.status == ShopHostStatus.Starting) return
+        val configured = runCatching { com.example.colmado.data.UserService(desktopDatabase(), desktopDeviceCode()).hasAdmin() }.getOrDefault(false)
+        if (configured) open(hotspot = false)
+    }
+
+    /** Equipos con los que el PC acaba de sincronizar como cliente (cuentan como conectados). */
+    fun notePeers(devices: List<String>) {
+        if (devices.isEmpty()) return
+        val now = com.example.colmado.data.nowMillis()
+        update { s -> s.copy(contacts = s.contacts + devices.associateWith { now }) }
     }
 
     private fun fail(message: String) {
