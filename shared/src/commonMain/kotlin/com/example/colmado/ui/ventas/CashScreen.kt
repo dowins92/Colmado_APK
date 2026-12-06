@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.example.colmado.PlatformBackHandler
 import com.example.colmado.data.CashService
 import com.example.colmado.data.CashSummary
+import com.example.colmado.data.Quantities
 import com.example.colmado.db.ColmadoDatabase
 import com.example.colmado.licensing.LocalLicenseAccess
 import com.example.colmado.platform.formatDateTime
@@ -210,6 +211,27 @@ private fun CashDetail(id: String, cash: CashService, session: Session, tick: In
             SectionTitle("Quién vendió")
             s.sellers.forEach { v -> Line("${v.name} (${v.sales})", v.totalCents.money()) }
         }
+        // Lo que quedó en el mostrador: al cerrar se guarda tal como estaba ese día
+        if (s.remaining.isNotEmpty()) AdminCard {
+            val left = s.remaining.filter { it.qtyMilli > 0 }
+            val soldOut = s.remaining.filter { it.qtyMilli <= 0 }
+            SectionTitle(
+                if (s.open) "Lo que hay en el mostrador" else "Lo que quedó en el mostrador",
+                if (s.open) "Existencias de ahora en ${s.location}" else "Existencias de ${s.location} al cerrar la caja",
+            )
+            left.forEach { r ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.name, color = ColmadoColors.NavyText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text("${Quantities.format(r.qtyMilli)} ${r.unit}", color = ColmadoColors.NavyText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (soldOut.isNotEmpty()) {
+                Text("Agotados (${soldOut.size})", color = Danger, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                Text(soldOut.joinToString(" · ") { it.name }, color = Danger, fontSize = 13.sp)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
+            Line("${left.size} productos · valor a precio de venta", s.remainingValueCents.money())
+        }
         if (s.open && !readOnly) AdminCard {
             SectionTitle("Cerrar caja", "Cuenta el efectivo (moneda nacional) que hay en la caja.")
             Field("Efectivo contado", counted, { counted = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(10); error = null }, keyboard = KeyboardType.Decimal)
@@ -297,4 +319,11 @@ private fun cashText(s: CashSummary): String = buildString {
     appendLine("Tarjeta: ${s.cardCents.money()}")
     appendLine("Fiado: ${s.creditCents.money()}")
     s.foreign.forEach { appendLine("${it.code} en caja: ${it.totalCents.plain()}") }
+    val left = s.remaining.filter { it.qtyMilli > 0 }
+    if (s.remaining.isNotEmpty()) {
+        appendLine()
+        appendLine(if (s.open) "En el mostrador ahora:" else "Quedó en el mostrador:")
+        left.forEach { appendLine("${it.name}: ${Quantities.format(it.qtyMilli)} ${it.unit}") }
+        s.remaining.filter { it.qtyMilli <= 0 }.takeIf { it.isNotEmpty() }?.let { appendLine("Agotados: " + it.joinToString(", ") { r -> r.name }) }
+    }
 }

@@ -26,6 +26,9 @@ interface ShopHostController {
     /** Abre la tienda: con [hotspot] crea un punto de acceso propio; si no, usa la Wi-Fi a la que ya está conectado. */
     fun open(hotspot: Boolean)
     fun close()
+
+    /** Puede crear un Wi-Fi propio (móvil Android). El PC usa siempre la red del local. */
+    val supportsHotspot: Boolean get() = true
 }
 
 /** Controlador de la tienda abierta, o null si esta plataforma no puede hacer de móvil principal. */

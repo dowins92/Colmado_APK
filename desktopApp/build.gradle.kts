@@ -20,9 +20,20 @@ compose.desktop {
         mainClass = "com.example.colmado.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "com.example.colmado"
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            packageName = "Colmado"
             packageVersion = "1.0.0"
+            vendor = "KHRONOS DeV"
+            description = "Colmado: punto de venta e inventario"
+            copyright = "© 2026 KHRONOS DeV"
+            // SQLite (java.sql) y las preferencias no se incluyen solos en el paquete
+            modules("java.sql", "java.naming", "java.prefs", "jdk.unsupported")
+            windows {
+                menuGroup = "Colmado"
+                shortcut = true
+                dirChooser = true
+                upgradeUuid = "6f1c2b9a-4d3e-4b8a-9c71-2e5d8a0b7f34"
+            }
         }
     }
 }

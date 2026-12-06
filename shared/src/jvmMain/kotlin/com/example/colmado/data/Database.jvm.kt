@@ -26,7 +26,21 @@ actual class DatabaseDriverFactory(private val url: String = defaultUrl()) {
     }
 }
 
-private val instance by lazy { createDatabase(DatabaseDriverFactory().create()) }
+private var instance: ColmadoDatabase? = null
+
+/** Base única del proceso (la usan la app y el servidor de la tienda). */
+@Synchronized
+fun desktopDatabase(): ColmadoDatabase = instance ?: createDatabase(DatabaseDriverFactory().create()).also { instance = it }
+
+/** Cierra la base (antes de reemplazar el archivo al restaurar o reiniciar). */
+@Synchronized
+fun closeDesktopDatabase() {
+    instance?.let { runCatching { driverOf(it).close() } }
+    instance = null
+}
+
+/** Archivo de la base de datos de escritorio. */
+fun desktopDatabaseFile(): File = File(System.getProperty("user.home"), ".colmado/colmado.db")
 
 @Composable
-actual fun rememberDatabase(): ColmadoDatabase = remember { instance }
+actual fun rememberDatabase(): ColmadoDatabase = remember { desktopDatabase() }

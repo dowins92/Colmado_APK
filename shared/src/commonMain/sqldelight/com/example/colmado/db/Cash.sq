@@ -12,7 +12,8 @@ CREATE TABLE cash_session (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     origin_device TEXT NOT NULL,
-    closed_by TEXT REFERENCES app_user(id)    -- v7: quién hizo el cierre
+    closed_by TEXT REFERENCES app_user(id),   -- v7: quién hizo el cierre
+    closing_stock TEXT                        -- v9: lo que quedó en el área al cerrar («id_producto=milésimas» por línea)
 );
 
 -- Una sola caja abierta por área de venta
@@ -52,7 +53,7 @@ SELECT * FROM cash_session WHERE closed_at IS NULL ORDER BY opened_at;
 
 closeBy:
 UPDATE cash_session SET closed_at = :now, expected_cents = :expected, counted_cents = :counted, notes = :notes,
-       closed_by = :userId, updated_at = :now
+       closed_by = :userId, closing_stock = :closingStock, updated_at = :now
 WHERE id = :id AND closed_at IS NULL;
 
 -- Cobros y reembolsos de un turno, agrupados por tipo de documento, forma de pago y moneda.

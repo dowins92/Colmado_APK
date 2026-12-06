@@ -6,17 +6,32 @@ import com.example.colmado.licensing.DeviceCode
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
-import java.net.InetAddress
 import java.security.MessageDigest
 
-/** En escritorio se usa el nombre del equipo y del usuario (solo para pruebas). */
 @Composable
-actual fun rememberDeviceCode(): String = remember {
-    val host = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("equipo")
-    val user = System.getProperty("user.name") ?: "usuario"
-    val hash = MessageDigest.getInstance("SHA-256").digest("colmado:desktop:$host:$user".toByteArray())
-    DeviceCode.fromHash(hash)
+actual fun rememberDeviceCode(): String = remember { desktopDeviceCode() }
+
+/**
+ * Código de este PC: sale del identificador de la instalación de Windows (MachineGuid), que no
+ * cambia al renombrar el equipo ni al cambiar de usuario. Si no se puede leer, se crea uno al azar
+ * y se guarda en ~/.colmado/equipo.id.
+ */
+fun desktopDeviceCode(): String {
+    val id = windowsMachineGuid() ?: run {
+        val file = File(System.getProperty("user.home"), ".colmado/equipo.id")
+        file.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: java.util.UUID.randomUUID().toString().also { file.parentFile.mkdirs(); file.writeText(it) }
+    }
+    return DeviceCode.fromHash(MessageDigest.getInstance("SHA-256").digest("colmado:desktop:$id".toByteArray()))
 }
+
+private fun windowsMachineGuid(): String? = runCatching {
+    if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return null
+    val p = ProcessBuilder("reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid").redirectErrorStream(true).start()
+    val out = p.inputStream.bufferedReader().readText()
+    p.waitFor()
+    Regex("MachineGuid\\s+REG_SZ\\s+(\\S+)").find(out)?.groupValues?.get(1)
+}.getOrNull()
 
 @Composable
 actual fun rememberShareText(chooserTitle: String): (String) -> Unit = remember {

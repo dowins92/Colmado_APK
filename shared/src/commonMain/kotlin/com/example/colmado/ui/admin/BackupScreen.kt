@@ -65,7 +65,7 @@ fun BackupScreen(session: Session, users: UserService, db: ColmadoDatabase, onBa
                     Text(b.fileName, color = ColmadoColors.NavyText, fontSize = 14.sp)
                     Text("${sizeText(b.sizeBytes)} · ${b.summary.products} productos · ${b.summary.sales} ventas", color = Muted, fontSize = 13.sp)
                 }
-                ActionButton("Enviar por WhatsApp, Telegram…", Modifier.fillMaxWidth(), color = Success) { backups.share(b) }
+                ActionButton(backups.shareLabel, Modifier.fillMaxWidth(), color = Success) { backups.share(b) }
                 Text("Guárdala fuera de este móvil (en un chat contigo misma, en otro móvil o en la nube).", color = Muted, fontSize = 12.sp)
             }
         }

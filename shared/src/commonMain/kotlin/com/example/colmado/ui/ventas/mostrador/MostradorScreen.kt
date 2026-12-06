@@ -283,7 +283,7 @@ private fun Catalog(
     val scanner = com.example.colmado.platform.rememberBarcodeScanner { vm.onBarcode(it) }
     val onScan = {
         if (scanner.available) scanner.scan("Apunta al código de barras del producto", continuous = true)
-        else vm.message = "El lector con la cámara está disponible en Android"
+        else vm.message = "En el PC usa un lector de códigos USB: con el cursor en el buscador, escanea el producto"
     }
     Column(modifier) {
         Row(
@@ -293,7 +293,7 @@ private fun Catalog(
         ) {
             OutlinedTextField(
                 value = vm.query,
-                onValueChange = { vm.query = it },
+                onValueChange = vm::onTyped,
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Buscar producto o código…") },
                 leadingIcon = { SearchIcon(Modifier.size(20.dp)) },

@@ -26,6 +26,11 @@ interface ReceiptPrinter {
 
     /** Comparte el comprobante como imagen. */
     fun shareImage(receipt: Receipt)
+
+    // Textos que cambian según el equipo (móvil con Bluetooth o PC con impresoras de Windows)
+    val chooseLabel: String get() = "Elegir impresora Bluetooth"
+    val noPrintersHint: String get() = "No hay dispositivos emparejados. Empareja la impresora en Ajustes de Android → Bluetooth (el PIN suele ser 0000 o 1234) y vuelve aquí."
+    val imageLabel: String get() = "Compartir como imagen"
 }
 
 @Composable

@@ -479,7 +479,15 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         } else if (screen is Screen.AdminPage) {
             when (screen.section) {
                 AdminSection.Users -> UsersAdminScreen(session, users, remember { users.salesAreasOf(session.user) }, onBack = ::pop)
-                AdminSection.Sync -> SyncDevicesScreen(remember { SyncEngine(db, deviceCode) }, rememberShopHost(), rememberShopGuest()?.takeIf { it.isShopGuestDevice }, onBack = ::pop)
+                AdminSection.Sync -> {
+                    val shopGuest = rememberShopGuest()
+                    SyncDevicesScreen(
+                        remember { SyncEngine(db, deviceCode) }, rememberShopHost(),
+                        guest = shopGuest?.takeIf { it.isShopGuestDevice },
+                        linkToShop = shopGuest?.takeIf { !it.isShopGuestDevice }?.let { g -> { g.scanAndConnect() } },
+                        onBack = ::pop,
+                    )
+                }
                 AdminSection.Currencies -> CurrenciesScreen(session, currencies, onBack = ::pop)
                 AdminSection.Taxes -> TaxesScreen(session, settings, onBack = ::pop)
                 AdminSection.Locations -> LocationsScreen(session, locations, onBack = ::pop)

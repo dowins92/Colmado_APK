@@ -185,3 +185,49 @@ class CashAndCustomersTest {
         d.close()
     }
 }
+
+class ClosingStockTest {
+    @Test
+    fun alCerrarSeGuardaLoQueQuedoEnElMostrador() {
+        val device = "CLM-TEST-0000-0000-0000"
+        val db = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create())
+        DatabaseSeeder.ensureDefaults(db, device)
+        val admin = UserService(db, device).createAdmin("Ana", "1234")
+        SampleData.load(db, device, admin).getOrThrow()
+        val ops = OperationsService(db, device)
+        val area = ops.locations().first { it.kind == "SALES_AREA" }.id
+        val cash = CashService(db, device)
+        val id = cash.open(area, 0, admin).getOrThrow()
+        val vm = MostradorViewModel(MostradorStore(db, device, area, "Área"), admin)
+        repeat(2) { vm.onBarcode("7501000002") } // 2 aguas de 30
+        vm.receivedText = "300"; vm.charge()
+        // Con la caja abierta se ve lo de ahora
+        val agua = cash.summary(id)!!.remaining.first { it.name == "Agua natural 1 L" }
+        assertEquals(Qty.units(28), agua.qtyMilli)
+        assertTrue(cash.summary(id)!!.remaining.any { it.name == "Malta lata" && it.qtyMilli <= 0 }) // agotado
+        cash.close(id, 30_000, null, admin).getOrThrow()
+        // Después entra más agua al área: el cierre sigue mostrando lo que quedó ese día
+        val central = ops.locations().first { it.kind == "CENTRAL" }.id
+        ops.post(com.example.colmado.data.DocumentType.ISSUE, admin, listOf(com.example.colmado.data.OperationLine(agua.productId, Qty.units(10))), fromLocationId = central, toLocationId = area)
+        assertEquals(Qty.units(38), ops.stockOf(agua.productId, area))
+        val closed = cash.summary(id)!!
+        assertEquals(Qty.units(28), closed.remaining.first { it.productId == agua.productId }.qtyMilli)
+        assertTrue(closed.remainingValueCents > 0)
+        // La foto del cierre viaja con la caja a los otros móviles
+        val owner = SyncEngine(db, device).also { it.ensureSelf("Dueña") }
+        owner.registerDevice("CLM-OTRO", "Otro")
+        val other = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create()).also { DatabaseSeeder.ensureDefaults(it, "CLM-OTRO") }
+        assertTrue(SyncEngine(other, "CLM-OTRO").joinBusiness(Changeset.fromJson(owner.exportAll().toJson())).ok)
+        assertEquals(Qty.units(28), CashService(other, "CLM-OTRO").summary(id)!!.remaining.first { it.productId == agua.productId }.qtyMilli)
+    }
+
+    @Test
+    fun migracionDeV8aV9() {
+        val v8 = File("src/commonMain/sqldelight/databases/8.db")
+        val copy = File.createTempFile("colmado-v8", ".db").also { v8.copyTo(it, overwrite = true); it.deleteOnExit() }
+        val driver = JdbcSqliteDriver("jdbc:sqlite:${copy.absolutePath}", Properties())
+        ColmadoDatabase.Schema.migrate(driver, 8, 9).value
+        driver.executeQuery(null, "SELECT closing_stock FROM cash_session LIMIT 1", { app.cash.sqldelight.db.QueryResult.Unit }, 0)
+        driver.close()
+    }
+}

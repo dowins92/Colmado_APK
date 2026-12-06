@@ -81,6 +81,9 @@ interface DatabaseBackups {
     /** Abre el diálogo del sistema para enviar la copia exportada. */
     fun share(backup: ExportedBackup)
 
+    /** Texto del botón para enviar o guardar la copia. */
+    val shareLabel: String get() = "Enviar por WhatsApp, Telegram…"
+
     /** Abre el selector de archivos; [onPicked] recibe la copia elegida ya comprobada. */
     fun pick(onPicked: (Result<BackupSummary>) -> Unit)
 

@@ -60,7 +60,7 @@ fun PrintReceiptDialog(receipt: Receipt, onDismiss: () -> Unit) {
                 if (list != null) {
                     Text("Elige la impresora", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
                     if (list.isEmpty()) Text(
-                        "No hay dispositivos emparejados. Empareja la impresora en Ajustes de Android → Bluetooth (el PIN suele ser 0000 o 1234) y vuelve aquí.",
+                        printer.noPrintersHint,
                         color = Muted, fontSize = 13.sp,
                     )
                     list.forEach { d ->
@@ -87,10 +87,10 @@ fun PrintReceiptDialog(receipt: Receipt, onDismiss: () -> Unit) {
                             Text("Cambiar de impresora", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                                 modifier = Modifier.clickable(enabled = !busy) { loadPrinters() })
                         } else {
-                            Big("Elegir impresora Bluetooth", ColmadoColors.Orange, enabled = true) { loadPrinters() }
+                            Big(printer.chooseLabel, ColmadoColors.Orange, enabled = true) { loadPrinters() }
                         }
                     }
-                    Big("Compartir como imagen", ColmadoColors.Blue, enabled = !busy) { printer.shareImage(receipt) }
+                    Big(printer.imageLabel, ColmadoColors.Blue, enabled = !busy) { printer.shareImage(receipt) }
                     Text("La imagen se puede enviar por WhatsApp o Telegram, o imprimir desde otro sitio.", color = Muted, fontSize = 12.sp)
                 }
                 status?.let { (t, err) -> Text(t, color = if (err) Danger else Success, fontSize = 14.sp, fontWeight = FontWeight.Bold) }

@@ -154,6 +154,19 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         customer = null
     }
 
+    /**
+     * Lector de códigos USB (o el que «teclea» el código): si lo escrito en el buscador es justo el
+     * código de barras de un producto, se añade a la venta y se limpia el buscador.
+     */
+    fun onTyped(text: String) {
+        query = text
+        val code = text.trim()
+        if (code.length >= 6 && products.any { it.barcode == code }) {
+            onBarcode(code)
+            query = ""
+        }
+    }
+
     /** Código leído con la cámara: añade el producto al carrito. Devuelve true para seguir escaneando. */
     fun onBarcode(code: String): Boolean {
         val product = products.firstOrNull { it.barcode.isNotEmpty() && it.barcode == code }

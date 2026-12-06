@@ -1,0 +1,2 @@
+-- Migración 8 → 9: lo que quedó en el área de venta al cerrar la caja.
+ALTER TABLE cash_session ADD COLUMN closing_stock TEXT;

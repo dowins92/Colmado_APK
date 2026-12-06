@@ -41,7 +41,14 @@ import kotlinx.coroutines.delay
  * las vendedoras y el estado de cada móvil del negocio.
  */
 @Composable
-fun SyncDevicesScreen(engine: SyncEngine, host: ShopHostController?, guest: com.example.colmado.platform.ShopGuestController? = null, onBack: () -> Unit) {
+fun SyncDevicesScreen(
+    engine: SyncEngine,
+    host: ShopHostController?,
+    guest: com.example.colmado.platform.ShopGuestController? = null,
+    /** Móvil que hoy es el centro y quiere pasar a enlazarse con la tienda abierta en el PC. */
+    linkToShop: (() -> Unit)? = null,
+    onBack: () -> Unit,
+) {
     // Refresco periódico de la lista de móviles y sus últimos intercambios
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(3_000); tick++ } }
@@ -59,6 +66,10 @@ fun SyncDevicesScreen(engine: SyncEngine, host: ShopHostController?, guest: com.
             }
         } else {
             ShopCard(host)
+            if (linkToShop != null && host.state.value.status == com.example.colmado.platform.ShopHostStatus.Closed) AdminCard {
+                SectionTitle("¿La tienda está en un PC?", "Si el centro del negocio es el PC de la tienda, enlaza este móvil con él: abre la tienda en el PC y escanea su código con este móvil (conectado a la misma Wi-Fi).")
+                ActionButton("Enlazar con la tienda del PC", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { linkToShop() }
+            }
         }
 
         AdminCard {
@@ -100,23 +111,33 @@ private fun ShopCard(host: ShopHostController) {
     AdminCard {
         when (val status = state.status) {
             ShopHostStatus.Closed -> {
-                SectionTitle(
-                    "Tienda cerrada",
-                    "Al abrir la tienda, este móvil crea un Wi-Fi propio y muestra un QR. La vendedora lo escanea una vez y sus ventas y tus salidas se mantienen al día solas durante la jornada.",
-                )
-                ActionButton("Abrir tienda", Modifier.fillMaxWidth()) { host.open(hotspot = true) }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextLink("Usar la Wi-Fi del local en su lugar") { host.open(hotspot = false) }
+                if (host.supportsHotspot) {
+                    SectionTitle(
+                        "Tienda cerrada",
+                        "Al abrir la tienda, este móvil crea un Wi-Fi propio y muestra un QR. La vendedora lo escanea una vez y sus ventas y tus salidas se mantienen al día solas durante la jornada.",
+                    )
+                    ActionButton("Abrir tienda", Modifier.fillMaxWidth()) { host.open(hotspot = true) }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextLink("Usar la Wi-Fi del local en su lugar") { host.open(hotspot = false) }
+                    }
+                } else {
+                    // PC de la tienda: es el centro del negocio y usa la red del local
+                    SectionTitle(
+                        "Tienda cerrada",
+                        "Este PC es el centro del negocio. Al abrir la tienda muestra un QR: los móviles (la dueña y las vendedoras) lo escanean conectados a la misma Wi-Fi del local y se mantienen al día solos.",
+                    )
+                    ActionButton("Abrir tienda", Modifier.fillMaxWidth()) { host.open(hotspot = false) }
+                    Text("Si Windows pregunta por el firewall, permite el acceso en redes privadas.", color = Muted, fontSize = 12.sp)
                 }
             }
             ShopHostStatus.Starting -> {
-                SectionTitle("Abriendo la tienda…", "Creando el punto de acceso Wi-Fi")
+                SectionTitle("Abriendo la tienda…", if (host.supportsHotspot) "Creando el punto de acceso Wi-Fi" else "Preparando la conexión en la red del local")
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = ColmadoColors.Orange)
                 }
             }
             is ShopHostStatus.Open -> {
-                SectionTitle("Tienda abierta", "En el móvil de la vendedora: Importar datos → Escanear código")
+                SectionTitle("Tienda abierta", if (host.supportsHotspot) "En el móvil de la vendedora: Importar datos → Escanear código" else "En cada móvil: Importar datos (móvil nuevo) o «Enlazar con la tienda del PC» → Escanear código")
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Image(
                         rememberQrCodePainter(status.invite.toQr()),

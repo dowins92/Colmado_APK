@@ -6,6 +6,11 @@ import com.example.colmado.db.ColmadoDatabase
 /** Lo que vendió cada persona en un turno (la caja es del área: pueden vender el vendedor y la administradora). */
 data class CashSeller(val userId: String, val name: String, val sales: Int, val totalCents: Long)
 
+/** Un producto que queda en el mostrador (área de venta). */
+data class RemainingItem(val productId: String, val name: String, val unit: String, val qtyMilli: Long, val priceCents: Long) {
+    val valueCents: Long get() = qtyMilli * priceCents / Qty.ONE
+}
+
 /** Moneda extranjera que hay en la caja: cobrada en ventas y comprada en el Mostrador. */
 data class CashForeign(val code: String, val fromSalesCents: Long, val boughtCents: Long) {
     val totalCents: Long get() = fromSalesCents + boughtCents
@@ -37,7 +42,10 @@ data class CashSummary(
     val otherAbonosCents: Long,
     val foreign: List<CashForeign>,
     val sellers: List<CashSeller>,
+    /** Lo que queda en el mostrador: al cerrar, lo que quedó ese día; con la caja abierta, lo de ahora. */
+    val remaining: List<RemainingItem>,
 ) {
+    val remainingValueCents: Long get() = remaining.sumOf { it.valueCents }
     val open: Boolean get() = session.closed_at == null
     val expectedCents: Long get() = session.opening_cents + cashSalesCents + cashAbonosCents - refundsCents - currencyPaidCents
     /** Diferencia del arqueo (contado − esperado); null si aún no se ha cerrado. */
@@ -116,8 +124,28 @@ class CashService(
                 )
             },
             sellers = sellers,
+            remaining = remainingOf(s),
         )
     }
+
+    /** Existencias del área: la foto guardada al cerrar o, si sigue abierta, las de ahora. */
+    private fun remainingOf(s: Cash_session): List<RemainingItem> {
+        val products = ProductService(db, deviceCode).all().associateBy { it.id }
+        val snapshot = s.closing_stock?.let { parseStock(it) }
+        val stock = snapshot ?: db.stockQueries.productsWithStock(s.location_id).executeAsList().associate { it.id to it.qty_milli }
+        return stock.mapNotNull { (id, qty) ->
+            val p = products[id] ?: return@mapNotNull null
+            RemainingItem(id, p.name, p.unit_abbr, qty, p.price_cents)
+        }.sortedWith(compareBy({ it.qtyMilli <= 0 }, { it.name.lowercase() }))
+    }
+
+    private fun stockSnapshot(locationId: String): String =
+        db.stockQueries.productsWithStock(locationId).executeAsList().joinToString("\n") { "${it.id}=${it.qty_milli}" }
+
+    private fun parseStock(text: String): Map<String, Long> = text.lines().mapNotNull { line ->
+        val i = line.indexOf('=')
+        if (i <= 0) null else line.substring(0, i) to (line.substring(i + 1).toLongOrNull() ?: return@mapNotNull null)
+    }.toMap()
 
     /** Cierra la caja con lo contado (moneda base). Guarda lo esperado en ese momento. */
     fun close(sessionId: String, countedCents: Long, notes: String?, userId: String): Result<CashSummary> {
@@ -126,7 +154,7 @@ class CashService(
         if (!summary.open) return Result.failure(IllegalStateException("Esta caja ya está cerrada"))
         val now = clock()
         db.transaction {
-            db.cashQueries.closeBy(now, summary.expectedCents, countedCents, notes?.trim()?.ifBlank { null }, userId, sessionId)
+            db.cashQueries.closeBy(now, summary.expectedCents, countedCents, notes?.trim()?.ifBlank { null }, userId, stockSnapshot(summary.session.location_id), sessionId)
             val diff = countedCents - summary.expectedCents
             db.auditQueries.insert(newId(), now, userId, "CASH_CLOSED", "cash_session", sessionId, "diferencia $diff", deviceCode)
         }
