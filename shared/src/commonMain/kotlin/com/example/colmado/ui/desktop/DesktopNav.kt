@@ -7,6 +7,7 @@ import com.example.colmado.ui.ventas.VentasFeature
 /** Icono del menú lateral para cada pantalla. */
 fun desktopIcon(f: VentasFeature): DIcon = when (f) {
     VentasFeature.Mostrador -> DIcon.Cart
+    VentasFeature.MercanciaRecibida -> DIcon.BoxIn
     VentasFeature.VentasRealizadas -> DIcon.Receipt
     VentasFeature.Devoluciones -> DIcon.Undo
     VentasFeature.Clientes -> DIcon.Users

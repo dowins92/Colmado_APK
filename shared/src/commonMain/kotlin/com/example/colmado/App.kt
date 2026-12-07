@@ -440,6 +440,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice || !session.isAdmin }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
         )
         is Screen.VentaFeature -> when (screen.feature) {
+            VentasFeature.MercanciaRecibida -> com.example.colmado.ui.ventas.ShiftGoodsScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.VentasRealizadas -> SalesScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Devoluciones -> ReturnsScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Clientes -> CustomersScreen(session, db, deviceCode, onBack = ::pop)

@@ -123,17 +123,24 @@ internal fun DesktopLoginScreen(
     }
 }
 
-/** Fondo: azul marino de Colmado con destellos suaves (como el fondo de Windows 11). */
 @Composable
-private fun Backdrop() {
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFF0B1F4D), ColmadoColors.Navy, Color(0xFF1C3F86)), start = Offset.Zero, end = Offset.Infinite)
-        )
-    )
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF3D7BFF).copy(alpha = 0.45f), Color.Transparent), center = Offset(1400f, 260f), radius = 900f)))
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(ColmadoColors.Orange.copy(alpha = 0.28f), Color.Transparent), center = Offset(300f, 1100f), radius = 800f)))
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF8FB4FF).copy(alpha = 0.18f), Color.Transparent), center = Offset(900f, 700f), radius = 700f)))
+private fun Backdrop() = LoginBackdrop()
+
+/**
+ * Fondo del inicio de sesión (PC y móvil): azul marino de Colmado con destellos suaves de azul y
+ * naranja, como el fondo de Windows 11. Los destellos se colocan según el tamaño de la pantalla.
+ */
+@Composable
+internal fun LoginBackdrop() {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val m = maxOf(w, h)
+        drawRect(Brush.linearGradient(listOf(Color(0xFF0B1F4D), ColmadoColors.Navy, Color(0xFF1C3F86)), start = Offset.Zero, end = Offset(w, h)))
+        drawRect(Brush.radialGradient(listOf(Color(0xFF3D7BFF).copy(alpha = 0.45f), Color.Transparent), center = Offset(w * 0.85f, h * 0.18f), radius = m * 0.55f))
+        drawRect(Brush.radialGradient(listOf(ColmadoColors.Orange.copy(alpha = 0.28f), Color.Transparent), center = Offset(w * 0.15f, h * 0.95f), radius = m * 0.5f))
+        drawRect(Brush.radialGradient(listOf(Color(0xFF8FB4FF).copy(alpha = 0.18f), Color.Transparent), center = Offset(w * 0.55f, h * 0.6f), radius = m * 0.42f))
+    }
 }
 
 /** Pantalla de bloqueo: hora y fecha grandes; cualquier tecla o clic la aparta. */
@@ -295,7 +302,7 @@ private fun BoxScope.Brand() {
 
 /** Avatar circular con las iniciales (naranja el administrador, azul los vendedores). */
 @Composable
-private fun BigAvatar(user: App_user, size: Int) {
+internal fun BigAvatar(user: App_user, size: Int) {
     val admin = user.role == UserRole.ADMIN.name
     val colors = if (admin) listOf(Color(0xFFFFB347), ColmadoColors.Orange) else listOf(Color(0xFF6FA2FF), ColmadoColors.Blue)
     val initials = user.name.trim().split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }

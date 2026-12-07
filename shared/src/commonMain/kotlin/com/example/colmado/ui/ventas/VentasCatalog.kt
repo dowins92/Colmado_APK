@@ -8,6 +8,7 @@ import com.example.colmado.ui.components.VentasIcon
  */
 enum class VentasFeature(val title: String, val description: String, val icon: VentasIcon) {
     Mostrador("Mostrador", "Venta directa de productos", VentasIcon.Mostrador),
+    MercanciaRecibida("Mercancía recibida", "Inicial y lo recibido en el turno", VentasIcon.Received),
     VentasRealizadas("Ventas realizadas", "Historial de ventas", VentasIcon.Receipts),
     Devoluciones("Devoluciones", "Productos devueltos", VentasIcon.Returns),
     Clientes("Clientes", "Registro e historial", VentasIcon.Clients),

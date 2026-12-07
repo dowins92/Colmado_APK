@@ -105,7 +105,8 @@ internal fun roleLabel(user: App_user) = if (user.role == UserRole.ADMIN.name) "
 
 /** Puntos que muestran cuántas cifras del PIN se han tecleado; se sacuden si el PIN es incorrecto. */
 @Composable
-internal fun PinDots(length: Int, maxLength: Int, errorKey: Int) {
+internal fun PinDots(length: Int, maxLength: Int, errorKey: Int, dark: Boolean = false) {
+    val ink = if (dark) Color.White else ColmadoColors.NavyText
     val shake = remember { Animatable(0f) }
     LaunchedEffect(errorKey) {
         if (errorKey > 0) {
@@ -120,8 +121,8 @@ internal fun PinDots(length: Int, maxLength: Int, errorKey: Int) {
             val filled = i < length
             Box(
                 Modifier.size(18.dp).clip(CircleShape)
-                    .background(if (filled) ColmadoColors.NavyText else Color.Transparent)
-                    .border(2.dp, if (errorKey > 0 && length == 0) Danger else ColmadoColors.NavyText.copy(alpha = 0.4f), CircleShape)
+                    .background(if (filled) ink else Color.Transparent)
+                    .border(2.dp, if (errorKey > 0 && length == 0) (if (dark) Color(0xFFFFB4A8) else Danger) else ink.copy(alpha = if (dark) 0.55f else 0.4f), CircleShape)
             )
         }
     }
@@ -135,8 +136,12 @@ internal fun PinPad(
     onConfirm: () -> Unit,
     confirmEnabled: Boolean,
     modifier: Modifier = Modifier,
+    /** Teclas de cristal sobre el fondo azul del inicio de sesión. */
+    dark: Boolean = false,
 ) {
     val rows = listOf("123", "456", "789")
+    val keyBg = if (dark) Color.White.copy(alpha = 0.14f) else Color.White
+    val keyInk = if (dark) Color.White else ColmadoColors.NavyText
     // También con el teclado físico (PC o teclado conectado): cifras, borrar y Enter
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -153,15 +158,15 @@ internal fun PinPad(
     Column(modifier.then(keys).widthIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         rows.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                row.forEach { d -> PadKey(d.toString()) { onDigit(d) } }
+                row.forEach { d -> PadKey(d.toString(), keyBg, keyInk, glass = dark) { onDigit(d) } }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            PadKey("⌫", background = Color.Transparent, textColor = ColmadoColors.NavyText, onClick = onDelete)
-            PadKey("0") { onDigit('0') }
+            PadKey("⌫", background = Color.Transparent, textColor = keyInk, onClick = onDelete)
+            PadKey("0", keyBg, keyInk, glass = dark) { onDigit('0') }
             Box(
                 Modifier.size(76.dp).clip(CircleShape)
-                    .background(if (confirmEnabled) ColmadoColors.Orange else Color(0xFFF3C9A3))
+                    .background(if (confirmEnabled) ColmadoColors.Orange else if (dark) ColmadoColors.Orange.copy(alpha = 0.35f) else Color(0xFFF3C9A3))
                     .clickable(enabled = confirmEnabled, onClick = onConfirm),
                 contentAlignment = Alignment.Center,
             ) { Chevron(Modifier.size(30.dp)) }
@@ -174,14 +179,17 @@ private fun PadKey(
     label: String,
     background: Color = Color.White,
     textColor: Color = ColmadoColors.NavyText,
+    glass: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
         Modifier.size(76.dp)
             .then(if (background == Color.White) Modifier.shadow(3.dp, CircleShape) else Modifier)
-            .clip(CircleShape).background(background).clickable(onClick = onClick),
+            .clip(CircleShape).background(background)
+            .then(if (glass) Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape) else Modifier)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = textColor, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(label, color = textColor, fontSize = 28.sp, fontWeight = if (glass) FontWeight.SemiBold else FontWeight.Bold) }
 }
 
 /** Teclas de cifras (fila de arriba y teclado numérico). */

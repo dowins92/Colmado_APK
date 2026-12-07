@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.colmado.ui.theme.ColmadoColors
 
 /** Iconos ilustrados de los submódulos de Ventas. */
-enum class VentasIcon { Mostrador, Receipts, Returns, Clients, CashClose, Reports, Almacen }
+enum class VentasIcon { Mostrador, Received, Receipts, Returns, Clients, CashClose, Reports, Almacen }
 
 private val Green = Color(0xFF1FA34A)
 private val Gold = Color(0xFFF4B400)
@@ -111,6 +111,17 @@ fun VentasIconArt(icon: VentasIcon, modifier: Modifier = Modifier) = Canvas(modi
                 Green, style = Stroke(5f * v.s, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
             drawLine(navy, v.p(6f, 91f), v.p(92f, 91f), 4f * v.s, StrokeCap.Round)
+        }
+        VentasIcon.Received -> {
+            // Caja de cartón que llega al área, con la flecha verde de «recibido»
+            box(v, 14f, 50f, 86f, 94f, ColmadoColors.Cardboard, 4f)
+            drawPath(v.path(14f to 50f, 24f to 38f, 76f to 38f, 86f to 50f), ColmadoColors.CardboardShade)
+            box(v, 44f, 50f, 56f, 66f, ColmadoColors.CardboardTape)
+            drawCircle(Color.White, 25f * v.s, v.p(50f, 26f))
+            drawCircle(Green, 21f * v.s, v.p(50f, 26f))
+            val st = Stroke(width = 6f * v.s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawLine(Color.White, v.p(50f, 14f), v.p(50f, 36f), st.width, StrokeCap.Round)
+            drawPath(v.path(40f to 27f, 50f to 37f, 60f to 27f, close = false), Color.White, style = st)
         }
         VentasIcon.Almacen -> {
             drawPath(v.path(6f to 40f, 50f to 10f, 94f to 40f, 94f to 94f, 6f to 94f), ColmadoColors.Orange)
