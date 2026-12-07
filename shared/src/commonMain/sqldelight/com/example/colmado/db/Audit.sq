@@ -33,3 +33,7 @@ SELECT * FROM audit_log ORDER BY at DESC LIMIT ?;
 
 ofEntity:
 SELECT * FROM audit_log WHERE entity = ? AND entity_id = ? ORDER BY at DESC;
+
+-- Último inicio de sesión de un usuario (para la tabla de usuarios del PC)
+lastLoginOf:
+SELECT max(at) AS at FROM audit_log WHERE user_id = ? AND action = 'LOGIN';

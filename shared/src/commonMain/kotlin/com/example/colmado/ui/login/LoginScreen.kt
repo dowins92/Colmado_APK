@@ -68,6 +68,11 @@ fun LoginScreen(
     /** Móvil de venta: enlace con la tienda, visible sin entrar con ninguna cuenta. */
     shopLink: (@Composable () -> Unit)? = null,
 ) {
+    // PC: inicio de sesión al estilo de Windows 11
+    if (com.example.colmado.LocalDesktopShell.current) {
+        DesktopLoginScreen(users, verify, areasOf, onLoggedIn)
+        return
+    }
     // Si solo existe el administrador, se va directo al PIN
     var selectedId by rememberSaveable { mutableStateOf(users.singleOrNull()?.id) }
     var authenticated by remember { mutableStateOf<App_user?>(null) }

@@ -147,6 +147,9 @@ private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinB
 /** En el PC (escritorio) la app se muestra con menú lateral fijo en lugar de las pantallas del móvil. */
 val LocalDesktopShell = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** Cambia el área de venta de la sesión (selector de la barra superior del PC). */
+val LocalChangeArea = androidx.compose.runtime.compositionLocalOf<((Location) -> Unit)?> { null }
+
 @Composable
 @Preview
 fun App(desktop: Boolean = false) = CompositionLocalProvider(LocalDesktopShell provides desktop) {
@@ -315,7 +318,7 @@ private fun AppNavigation(
     onLogout: () -> Unit,
 ) {
     var showAccount by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalOpenUserMenu provides { showAccount = true }) {
+    CompositionLocalProvider(LocalOpenUserMenu provides { showAccount = true }, LocalChangeArea provides onChangeArea) {
         AppScreens(session, users, onLoadLicense, onLogout)
     }
     if (showAccount) {
@@ -401,13 +404,22 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
     val screenContent: @Composable () -> Unit = {
     // PC: el inicio es el resumen del día (los módulos ya están en el menú lateral)
     if (LocalDesktopShell.current && (stack.last() == Screen.Welcome || stack.last() == Screen.Venta)) {
+        val almacen = session.isAdmin && access.allows(LicenseModule.Almacen)
+        fun venta(f: VentasFeature): () -> Unit = { stack = listOf(root, Screen.VentaFeature(f)) }
+        fun alm(g: AlmacenGroup, f: AlmacenFeature): (() -> Unit)? = if (almacen) ({ stack = listOf(root, Screen.Feature(g, f)) }) else null
         com.example.colmado.ui.desktop.DesktopHome(
             session, db, deviceCode,
-            onMostrador = { stack = listOf(root, Screen.VentaFeature(VentasFeature.Mostrador)) },
-            onCash = { stack = listOf(root, Screen.VentaFeature(VentasFeature.CierresCaja)) },
-            onAlerts = if (session.isAdmin) ({ stack = listOf(root, Screen.Feature(AlmacenGroup.Analisis, AlmacenFeature.Alertas)) }) else null,
-            onCustomers = { stack = listOf(root, Screen.VentaFeature(VentasFeature.Clientes)) },
-            onSales = { stack = listOf(root, Screen.VentaFeature(VentasFeature.VentasRealizadas)) },
+            com.example.colmado.ui.desktop.DesktopHomeActions(
+                mostrador = venta(VentasFeature.Mostrador),
+                sales = venta(VentasFeature.VentasRealizadas),
+                cash = venta(VentasFeature.CierresCaja),
+                customers = venta(VentasFeature.Clientes),
+                reports = venta(VentasFeature.Reportes),
+                entries = alm(AlmacenGroup.Operaciones, AlmacenFeature.Entradas),
+                transfers = alm(AlmacenGroup.Operaciones, AlmacenFeature.Transferencias),
+                alerts = alm(AlmacenGroup.Analisis, AlmacenFeature.Alertas),
+                activity = if (session.isAdmin) ({ stack = listOf(root, Screen.AdminPage(AdminSection.Audit)) }) else venta(VentasFeature.VentasRealizadas),
+            ),
         )
     } else
     when (val screen = stack.last()) {
@@ -533,16 +545,28 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         fun go(target: Screen) { stack = listOf(root, target) }
         val sections = buildList {
             if (access.allows(LicenseModule.Venta)) add(
-                com.example.colmado.ui.desktop.DesktopNavSection("Área de Venta", ColmadoColors.Blue,
-                    VentasFeature.entries.map { f -> com.example.colmado.ui.desktop.DesktopNavItem("venta/${f.name}", f.title) { go(Screen.VentaFeature(f)) } })
+                com.example.colmado.ui.desktop.DesktopNavSection("Área de Venta",
+                    VentasFeature.entries.map { f ->
+                        com.example.colmado.ui.desktop.DesktopNavItem(
+                            "venta/${f.name}", f.title, com.example.colmado.ui.desktop.desktopIcon(f), highlight = f == VentasFeature.Mostrador,
+                        ) { go(Screen.VentaFeature(f)) }
+                    })
             )
             if (session.isAdmin && access.allows(LicenseModule.Almacen)) add(
-                com.example.colmado.ui.desktop.DesktopNavSection("Almacén", ColmadoColors.Orange,
-                    AlmacenGroup.entries.flatMap { g -> g.features.map { f -> com.example.colmado.ui.desktop.DesktopNavItem("alm/${f.name}", f.title) { go(Screen.Feature(g, f)) } } })
+                com.example.colmado.ui.desktop.DesktopNavSection("Almacén",
+                    AlmacenGroup.entries.flatMap { g ->
+                        g.features.map { f ->
+                            com.example.colmado.ui.desktop.DesktopNavItem(
+                                "alm/${f.name}", f.title, com.example.colmado.ui.desktop.desktopIcon(f), highlight = f == AlmacenFeature.Inventario,
+                            ) { go(Screen.Feature(g, f)) }
+                        }
+                    })
             )
             if (session.isAdmin) add(
-                com.example.colmado.ui.desktop.DesktopNavSection("Administración", Color(0xFF8FB4FF),
-                    AdminSection.entries.map { s -> com.example.colmado.ui.desktop.DesktopNavItem("admin/${s.name}", s.title) { go(Screen.AdminPage(s)) } })
+                com.example.colmado.ui.desktop.DesktopNavSection("Administración",
+                    AdminSection.entries.map { s ->
+                        com.example.colmado.ui.desktop.DesktopNavItem("admin/${s.name}", s.title, com.example.colmado.ui.desktop.desktopIcon(s)) { go(Screen.AdminPage(s)) }
+                    })
             )
         }
         val (activeKey, title) = when (current) {
@@ -570,16 +594,28 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             onClick = { go(Screen.AdminPage(AdminSection.Sync)) },
         ) else null
         val openAccount = com.example.colmado.ui.account.LocalOpenUserMenu.current
+        // Avisos de la campana: se recalculan al llegar datos de otros equipos y cada minuto
+        val dataVersion = com.example.colmado.data.rememberDataVersion()
+        var noticeTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); noticeTick++ } }
+        val notices = remember(dataVersion, noticeTick, session.location?.id, stack.size) {
+            com.example.colmado.ui.desktop.businessAlerts(db, deviceCode, session).map { a ->
+                com.example.colmado.ui.desktop.DesktopNotice(a.icon, a.color, a.title, a.detail) {
+                    if (a.toAlerts) go(Screen.Feature(AlmacenGroup.Analisis, AlmacenFeature.Alertas)) else go(Screen.VentaFeature(VentasFeature.CierresCaja))
+                }
+            }
+        }
         com.example.colmado.ui.desktop.DesktopShell(
-            business = access.license?.business,
             title = title,
             activeKey = activeKey,
             sections = sections,
             userName = session.user.name,
             userRole = if (session.isAdmin) "Administrador" else "Vendedor",
-            area = session.location?.name,
-            today = com.example.colmado.platform.formatDateTime(com.example.colmado.data.nowMillis()).substringBefore(' '),
+            area = session.location,
+            areas = remember(session.user.id) { users.salesAreasOf(session.user) },
+            onChangeArea = LocalChangeArea.current,
             shop = shop,
+            notices = notices,
             onHome = { stack = listOf(root) },
             onAccount = { openAccount?.invoke() },
             onAbout = { push(Screen.About) },

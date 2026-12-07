@@ -76,6 +76,11 @@ class UserService(
 
     fun sellers(): List<App_user> = db.usersQueries.selectSellers().executeAsList()
 
+    fun admins(): List<App_user> = db.usersQueries.selectAdmin().executeAsList()
+
+    /** Hora del último inicio de sesión del usuario, o null si nunca entró. */
+    fun lastLogin(userId: String): Long? = db.auditQueries.lastLoginOf(userId).executeAsOne().at
+
     fun rename(userId: String, name: String, adminId: String): String? {
         if (name.isBlank()) return "El nombre es obligatorio"
         db.usersQueries.updateName(name.trim(), clock(), userId)

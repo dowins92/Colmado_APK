@@ -51,6 +51,13 @@ fun UsersAdminScreen(session: Session, users: UserService, salesAreas: List<Loca
     if (selected != null) {
         PlatformBackHandler { selectedId = null }
         SellerDetail(session, users, selected, salesAreas, onChanged = { version++ }, onBack = { selectedId = null })
+    } else if (com.example.colmado.LocalDesktopShell.current) {
+        // PC: tabla de usuarios con indicadores, buscador y filtros
+        val openAccount = com.example.colmado.ui.account.LocalOpenUserMenu.current
+        DesktopUsersList(
+            session, users, salesAreas, version,
+            onOpen = { selectedId = it }, onChanged = { version++ }, onOpenOwnAccount = { openAccount?.invoke() },
+        )
     } else {
         UsersList(session, users, salesAreas, version, onOpen = { selectedId = it }, onChanged = { version++ }, onBack = onBack)
     }
