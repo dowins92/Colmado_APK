@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Solo Android 8 y 9: guardar la copia de cada licencia en Descargas (desde Android 10 no hace falta) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
     <!-- Sin copia de seguridad del sistema: la clave cifrada no debe salir del móvil -->
     <application
         android:allowBackup="false"

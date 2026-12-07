@@ -167,6 +167,8 @@ private fun Generator(vault: KeyVault, key: PrivateKey) {
     var modules by remember { mutableStateOf(setOf(LicenseModule.Venta, LicenseModule.Almacen)) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Pair<License, String>?>(null) }
+    /** Dónde se guardó la copia en Descargas (o el error si no se pudo). */
+    var saved by remember { mutableStateOf<Result<String>?>(null) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r ->
         val text = r.contents ?: return@rememberLauncherForActivityResult
         code = text.removePrefix("COLMADO:DISPOSITIVO:").trim()
@@ -177,6 +179,12 @@ private fun Generator(vault: KeyVault, key: PrivateKey) {
         Card {
             Title("Licencia generada ✓", "${license.serial} · ${license.business}")
             Text("Dispositivo ${license.deviceCode}\nVence el ${license.expiresOn}", color = NavyText, fontSize = 14.sp)
+            saved?.let { s ->
+                Text(
+                    s.fold({ "✓ Guardada en $it" }, { "No se pudo guardar en Descargas: ${it.message}" }),
+                    color = if (s.isSuccess) Success else Danger, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                )
+            }
             Big("Enviar al cliente (WhatsApp, Telegram…)", Success) { shareLicense(context, license, text) }
             Big("Copiar como texto", Blue) {
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Licencia Colmado", text))
@@ -234,6 +242,8 @@ private fun Generator(vault: KeyVault, key: PrivateKey) {
             val text = vault.signLicense(license, key)
             registry.add(license)
             history = registry.load()
+            // Copia en Descargas › Colmado Licencias, además de poder enviarla
+            saved = saveToDownloads(context, license, text)
             result = license to text
         }
     }
@@ -258,12 +268,56 @@ private fun Generator(vault: KeyVault, key: PrivateKey) {
     }
 }
 
+/** «Colmado_Bodega_Ana_ZCY0.lic»: el negocio y el final del código del dispositivo. */
+private fun licenseFileName(license: License) =
+    "Colmado_" + license.business.replace(Regex("[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+"), "_").trim('_').take(40) + "_" +
+        license.deviceCode.takeLast(4) + ".lic"
+
+/**
+ * Guarda una copia del .lic en Descargas › Colmado Licencias. En Android 10 o más no hace falta
+ * ningún permiso (MediaStore); en versiones anteriores se escribe directamente en la carpeta.
+ * Devuelve la ruta visible para el usuario.
+ */
+private fun saveToDownloads(context: Context, license: License, text: String): Result<String> = runCatching {
+    val name = licenseFileName(license)
+    val folder = "Colmado Licencias"
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/" + folder)
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("el sistema no dejó crear el archivo")
+        try {
+            resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("no se pudo escribir el archivo")
+            resolver.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+        // Si ya existía uno con el mismo nombre, Android le añade « (1)»: se muestra el nombre real
+        val real = resolver.query(uri, arrayOf(android.provider.MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: name
+        "Descargas/$folder/$real"
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), folder).apply { mkdirs() }
+        var file = File(dir, name)
+        var n = 1
+        while (file.exists()) file = File(dir, name.removeSuffix(".lic") + " ($n).lic").also { n++ }
+        file.writeText(text)
+        "Descargas/$folder/${file.name}"
+    }
+}
+
 private fun shareLicense(context: Context, license: License, text: String) {
     val dir = File(context.cacheDir, "licencias").apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
-    val name = "Colmado_" + license.business.replace(Regex("[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+"), "_").trim('_').take(40) + "_" +
-        license.deviceCode.takeLast(4) + ".lic"
-    val file = File(dir, name).apply { writeText(text) }
+    val file = File(dir, licenseFileName(license)).apply { writeText(text) }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.archivos", file)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "application/octet-stream"
