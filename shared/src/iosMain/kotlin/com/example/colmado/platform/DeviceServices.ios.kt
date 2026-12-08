@@ -12,3 +12,6 @@ actual fun rememberShareText(chooserTitle: String): (String) -> Unit = {}
 
 @Composable
 actual fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit = { onResult(null) }
+
+@Composable
+actual fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) -> Unit = {}

@@ -103,7 +103,7 @@ import com.example.colmado.ui.welcome.Module
 import com.example.colmado.ui.welcome.WelcomeScreen
 import kotlinx.coroutines.delay
 
-const val AppVersion = "v1.0"
+const val AppVersion = "v1.1"
 
 /** Pantallas de la app. Cada una se serializa como ruta de texto para sobrevivir a la rotación. */
 sealed interface Screen {

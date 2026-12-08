@@ -48,3 +48,21 @@ actual fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit = {
     val name = dialog.file
     onResult(if (name == null) null else runCatching { File(dialog.directory, name).readText() }.getOrNull())
 }
+
+/** En el PC: «Guardar como…» con el nombre propuesto y, al guardar, se abre el archivo. */
+@Composable
+actual fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) -> Unit = remember {
+    { file: com.example.colmado.data.export.ExportFile ->
+        val dialog = FileDialog(null as Frame?, "Guardar ${file.name.substringAfterLast('.').uppercase()}", FileDialog.SAVE).apply {
+            this.file = file.name
+            isVisible = true
+        }
+        val chosen = dialog.file
+        if (chosen != null) {
+            val ext = "." + file.name.substringAfterLast('.')
+            val out = File(dialog.directory, if (chosen.endsWith(ext, ignoreCase = true)) chosen else chosen + ext)
+            out.writeBytes(file.bytes)
+            runCatching { java.awt.Desktop.getDesktop().open(out) }
+        }
+    }
+}

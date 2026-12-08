@@ -24,7 +24,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Colmado"
-            packageVersion = "1.0.0"
+            packageVersion = "1.1.0"
             vendor = "KHRONOS DeV"
             description = "Colmado: punto de venta e inventario"
             copyright = "© 2026 KHRONOS DeV"

@@ -3,6 +3,7 @@ package com.example.colmado.ui.ventas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,13 +69,15 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
         db.locationsQueries.selectByKind("SALES_AREA").executeAsList()
             .filter { session.isAdmin || it.id == session.location?.id }
     }
+    // IPV de cualquier turno, en Excel o PDF (desde la lista y desde el detalle)
+    val exportIpv = rememberIpvExporter(remember { com.example.colmado.data.IpvService(db, deviceCode) })
     // Lo vendido en otros móviles llega por la sincronización: se refresca solo
     val dataVersion = com.example.colmado.data.rememberDataVersion()
     LaunchedEffect(dataVersion) { version++ } // llegan cambios de otros equipos
 
     selected?.let { id ->
         PlatformBackHandler { selected = null; version++ }
-        CashDetail(id, cash, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
+        CashDetail(id, cash, exportIpv, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
         return
     }
 
@@ -108,7 +111,10 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
                             Text(s.expectedCents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                         }
                     }
-                    Text("Tocar para ver el arqueo y cerrar ›", color = ColmadoColors.Blue, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tocar para ver el arqueo y cerrar ›", color = ColmadoColors.Blue, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        IpvButtons { pdf -> exportIpv(open.id, pdf) }
+                    }
                 }
             } else AdminCard {
                 var fondo by remember(area.id) { mutableStateOf("") }
@@ -140,6 +146,7 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
                     Column(horizontalAlignment = Alignment.End) {
                         Text((c.counted_cents ?: 0).money(), color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
                         Text(diffLabel(diff), color = diffColor(diff), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        IpvButtons(Modifier.padding(top = 6.dp)) { pdf -> exportIpv(c.id, pdf) }
                     }
                 }
             }
@@ -148,7 +155,7 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
 }
 
 @Composable
-private fun CashDetail(id: String, cash: CashService, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
+private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     val s = remember(version, tick) { cash.summary(id) } ?: return
     var counted by remember { mutableStateOf("") }
@@ -167,6 +174,14 @@ private fun CashDetail(id: String, cash: CashService, session: Session, tick: In
                     s.session.closed_at?.let { Text("Cerró ${s.closedBy ?: "—"} · ${formatDateTime(it)}", color = Muted, fontSize = 12.sp) }
                 }
                 TextLink("Compartir") { share(cashText(s)) }
+            }
+        }
+        // IPV del turno (Inicial · Entradas · Total · Ventas · Final · Importe) en Excel o PDF
+        AdminCard {
+            SectionTitle("IPV del turno", "Inicial · Entradas · Total · Ventas · Final · Importe de cada producto del área")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Exportar Excel", Modifier.weight(1f), color = Success) { exportIpv(id, false) }
+                ActionButton("Exportar PDF", Modifier.weight(1f), color = Danger) { exportIpv(id, true) }
             }
         }
         AdminCard {
@@ -296,6 +311,39 @@ private fun CashDetail(id: String, cash: CashService, session: Session, tick: In
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Volver") } },
         )
+    }
+}
+
+/** Exporta el IPV de un turno: (id de la caja, true = PDF / false = Excel). */
+@Composable
+private fun rememberIpvExporter(service: com.example.colmado.data.IpvService): (String, Boolean) -> Unit {
+    val exportFile = com.example.colmado.platform.rememberFileExporter()
+    val business = LocalLicenseAccess.current.license?.business
+    return { sessionId, pdf ->
+        service.of(sessionId, business)?.let { report ->
+            // Fecha del turno en el nombre: IPV_Area_de_venta_1_2026-12-08
+            val date = formatDateTime(report.openedAt).substringBefore(' ').split('/').reversed().joinToString("-")
+            val name = com.example.colmado.data.export.IpvExport.baseName(report, date)
+            exportFile(
+                if (pdf) com.example.colmado.data.export.IpvExport.pdf(report, ::formatDateTime, name)
+                else com.example.colmado.data.export.IpvExport.xlsx(report, ::formatDateTime, name)
+            )
+        }
+    }
+}
+
+/** «IPV · Excel · PDF»: botones pequeños para exportar sin entrar en el detalle de la caja. */
+@Composable
+private fun IpvButtons(modifier: Modifier = Modifier, onExport: (pdf: Boolean) -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("IPV", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        listOf(false to ("Excel" to Success), true to ("PDF" to Danger)).forEach { (pdf, look) ->
+            Text(
+                look.first, color = look.second, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(look.second.copy(alpha = 0.12f))
+                    .clickable { onExport(pdf) }.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 

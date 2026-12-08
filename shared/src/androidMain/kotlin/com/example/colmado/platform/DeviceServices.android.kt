@@ -59,3 +59,63 @@ actual fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit {
     // Los .lic no tienen tipo MIME estándar: se permite cualquier archivo
     return { launcher.launch(arrayOf("*/*")) }
 }
+
+/** En Android: se guarda en la caché y se abre «Compartir» (WhatsApp, Telegram, Drive, correo…). */
+@Composable
+actual fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) -> Unit {
+    val context = LocalContext.current
+    return remember {
+        { file: com.example.colmado.data.export.ExportFile ->
+            // 1) Copia en Documentos › Colmado (queda en el móvil aunque no se comparta)
+            val saved = saveToDocuments(context, file)
+            android.widget.Toast.makeText(
+                context,
+                saved.fold({ "Guardado en $it" }, { "No se pudo guardar en Documentos: ${it.message}" }),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            // 2) Compartir (WhatsApp, Telegram, Drive, correo…)
+            val dir = java.io.File(context.cacheDir, "documentos").apply { mkdirs() }
+            val out = java.io.File(dir, file.name).apply { writeBytes(file.bytes) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.respaldos", out)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = file.mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Enviar ${file.name}"))
+        }
+    }
+}
+
+/**
+ * Guarda [file] en Documentos › Colmado y devuelve la ruta visible. Si ya existe un archivo con ese
+ * nombre (el IPV del mismo turno exportado otra vez), se reemplaza en lugar de crear copias.
+ * Android 10+: MediaStore, sin permisos. Android 7 a 9: directamente en la carpeta pública.
+ */
+private fun saveToDocuments(context: android.content.Context, file: com.example.colmado.data.export.ExportFile): Result<String> = runCatching {
+    val folder = "Colmado"
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val collection = android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relative = android.os.Environment.DIRECTORY_DOCUMENTS + "/" + folder + "/"
+        val existing = resolver.query(
+            collection,
+            arrayOf(android.provider.MediaStore.MediaColumns._ID),
+            "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            arrayOf(relative, file.name),
+            null,
+        )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(collection, c.getLong(0)) else null }
+        val uri = existing ?: resolver.insert(collection, android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, file.mime)
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relative)
+        }) ?: error("el sistema no dejó crear el archivo")
+        resolver.openOutputStream(uri, "wt")?.use { it.write(file.bytes) } ?: error("no se pudo escribir el archivo")
+        "Documentos/$folder/${file.name}"
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), folder).apply { mkdirs() }
+        java.io.File(dir, file.name).writeBytes(file.bytes)
+        "Documentos/$folder/${file.name}"
+    }
+}

@@ -16,3 +16,10 @@ expect fun rememberShareText(chooserTitle: String = "Compartir"): (String) -> Un
  */
 @Composable
 expect fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit
+
+/**
+ * Devuelve una acción para entregar un archivo generado (IPV en Excel o PDF…): en Android se abre
+ * «Compartir» (WhatsApp, Telegram, Drive…); en el PC se elige dónde guardarlo y se abre.
+ */
+@Composable
+expect fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) -> Unit

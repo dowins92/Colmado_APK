@@ -3,4 +3,5 @@
 <paths>
     <cache-path name="respaldos" path="respaldos/" />
     <cache-path name="comprobantes" path="comprobantes/" />
+    <cache-path name="documentos" path="documentos/" />
 </paths>
