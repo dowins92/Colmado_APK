@@ -91,7 +91,12 @@ object CubanMarket {
     private const val KEY_LOADED = "cuban_market_loaded"
 
     /** El catálogo se carga una sola vez por negocio (el ajuste viaja a los demás equipos). */
-    fun alreadyLoaded(db: ColmadoDatabase): Boolean = db.settingsQueries.get(KEY_LOADED).executeAsOneOrNull() != null
+    fun alreadyLoaded(db: ColmadoDatabase): Boolean {
+        if (db.settingsQueries.get(KEY_LOADED).executeAsOneOrNull() != null) return true
+        // Negocios que lo cargaron antes de existir la marca: si ya están varios productos del catálogo, cuenta como cargado
+        val names = items.map { it.name.lowercase() }.toSet()
+        return db.catalogQueries.productsFull().executeAsList().count { it.name.trim().lowercase() in names } >= 10
+    }
 
     /** Categorías en el orden del catálogo. */
     val categories: List<String> get() = items.map { it.category }.distinct()

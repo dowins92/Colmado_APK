@@ -35,6 +35,20 @@ class MarketCatalogTest {
     }
 
     @Test
+    fun cuentaComoCargadoSiYaHayProductosDelCatalogo() {
+        val db = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create())
+        DatabaseSeeder.ensureDefaults(db, device)
+        val admin = UserService(db, device).createAdmin("Ana", "1234")
+        val products = ProductService(db, device)
+        val unit = com.example.colmado.data.WarehouseSettings(db, device).units().first().id
+        // Cargados antes de la marca de «ya cargado»: 10 productos del catálogo creados a mano
+        CubanMarket.items.take(9).forEach { products.create(com.example.colmado.data.ProductInput(it.name, null, unit, null, 0, 0, 0, false, null), admin).getOrThrow() }
+        assertTrue(!CubanMarket.alreadyLoaded(db))
+        products.create(com.example.colmado.data.ProductInput(CubanMarket.items[9].name, null, unit, null, 0, 0, 0, false, null), admin).getOrThrow()
+        assertTrue(CubanMarket.alreadyLoaded(db))
+    }
+
+    @Test
     fun seCargaSinPrecioNiCostoYSinDuplicar() {
         val db = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create())
         DatabaseSeeder.ensureDefaults(db, device)
