@@ -88,6 +88,11 @@ object CubanMarket {
         add("Útiles del hogar", "Unidad", "Bag", "78909C", "Fósforos (caja)", "Fosforera", "Velas (paquete)", "Pilas AA (par)", "Bolsas de nylon (paquete)")
     }
 
+    private const val KEY_LOADED = "cuban_market_loaded"
+
+    /** El catálogo se carga una sola vez por negocio (el ajuste viaja a los demás equipos). */
+    fun alreadyLoaded(db: ColmadoDatabase): Boolean = db.settingsQueries.get(KEY_LOADED).executeAsOneOrNull() != null
+
     /** Categorías en el orden del catálogo. */
     val categories: List<String> get() = items.map { it.category }.distinct()
 
@@ -107,6 +112,7 @@ object CubanMarket {
                 warehouse.addUnit(def.name, def.abbreviation, def.decimals, userId)
                 warehouse.units().first { it.name.equals(name, true) }.id
             }
+        if (alreadyLoaded(db)) error("Los productos del mercado cubano ya se cargaron en este negocio")
         var created = 0
         db.transaction {
             chosen.filter { it.name.trim().lowercase() !in existing }.forEach { item ->
@@ -121,6 +127,9 @@ object CubanMarket {
                 existing += item.name.trim().lowercase()
                 created++
             }
+            val now = nowMillis()
+            db.settingsQueries.put(KEY_LOADED, now.toString(), now)
+            db.auditQueries.insert(newId(), now, userId, "MARKET_CATALOG_LOADED", "product", null, created.toString(), deviceCode)
         }
         created
     }

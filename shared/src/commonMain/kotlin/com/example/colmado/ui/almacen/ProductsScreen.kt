@@ -62,6 +62,8 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
     var editing by remember { mutableStateOf<String?>(null) } // "new" o id del producto
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var market by remember { mutableStateOf(false) }
+    // Dos pestañas: lo que hay en existencia (en cualquier ubicación) y lo que no
+    var withStockTab by remember { mutableStateOf(true) }
 
     if (market) {
         PlatformBackHandler { market = false }
@@ -85,7 +87,9 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
             ScanButton { code -> all.firstOrNull { it.barcode == code }?.let { notice = null; editing = it.id } ?: run { query = code } }
             ActionButton("+ Nuevo", Modifier.width(110.dp)) { notice = null; editing = "new" }
         }
-        ActionButton("Cargar productos del mercado cubano", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { notice = null; market = true }
+        // De un solo uso: una vez cargados, el botón desaparece (también en los demás equipos)
+        val marketLoaded = remember(version) { com.example.colmado.data.CubanMarket.alreadyLoaded(db) }
+        if (!marketLoaded) ActionButton("Cargar productos del mercado cubano", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { notice = null; market = true }
         val withoutPrice = all.count { it.active == 1L && it.price_cents <= 0 }
         if (withoutPrice > 0) Text("$withoutPrice productos sin precio: no se pueden vender hasta que les pongas uno.", color = Danger, fontSize = 13.sp)
         if (all.isEmpty()) {
@@ -99,8 +103,28 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
             }
         }
         val q = query.trim().lowercase()
-        val shown = all.filter { q.isEmpty() || it.name.lowercase().contains(q) || (it.barcode ?: "").contains(q) }
-        if (all.isNotEmpty()) Text("${shown.size} de ${all.size} productos", color = Muted, fontSize = 13.sp)
+        val inStock = all.filter { (stock[it.id] ?: 0) > 0 }
+        val noStock = all.filter { (stock[it.id] ?: 0) <= 0 }
+        if (all.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(true to "En existencia (${inStock.size})", false to "Sin existencia (${noStock.size})").forEach { (tab, label) ->
+                val on = withStockTab == tab
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) ColmadoColors.Blue else Color.Transparent)
+                        .clickable { withStockTab = tab }.padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = if (on) Color.White else ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+            }
+        }
+        val tabList = if (withStockTab) inStock else noStock
+        val shown = tabList.filter { q.isEmpty() || it.name.lowercase().contains(q) || (it.barcode ?: "").contains(q) }
+        if (all.isNotEmpty()) Text("${shown.size} de ${tabList.size} productos", color = Muted, fontSize = 13.sp)
+        if (all.isNotEmpty() && tabList.isEmpty()) Text(
+            if (withStockTab) "Ningún producto tiene existencias todavía. Llegan con las entradas al almacén." else "Todos los productos tienen existencias.",
+            color = Muted, fontSize = 14.sp,
+        )
         shown.forEach { p -> ProductRow(p, stock[p.id] ?: 0) { notice = null; editing = p.id } }
     }
 }

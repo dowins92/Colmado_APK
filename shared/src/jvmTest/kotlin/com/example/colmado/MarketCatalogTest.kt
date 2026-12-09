@@ -43,7 +43,8 @@ class MarketCatalogTest {
 
         val beers = CubanMarket.items.filter { it.category == "Bebidas alcohólicas" }
         assertEquals(beers.size, CubanMarket.load(db, device, admin, beers).getOrThrow())
-        assertEquals(0, CubanMarket.load(db, device, admin, beers).getOrThrow()) // no se repiten
+        assertTrue(CubanMarket.alreadyLoaded(db))
+        assertTrue(CubanMarket.load(db, device, admin, beers).isFailure) // de un solo uso
         assertTrue(products.all().all { it.price_cents == 0L && it.cost_cents == 0L })
         assertTrue(products.all().all { it.category_name == "Bebidas alcohólicas" })
         assertEquals(CubanMarket.items.size - beers.size, CubanMarket.missing(db, device).size)
