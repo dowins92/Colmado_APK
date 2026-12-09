@@ -44,6 +44,9 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
 
     val suspended = mutableStateListOf<SuspendedSale>()
     var message by mutableStateOf<String?>(null)
+
+    /** No quedan sueltos de un producto, pero sí cajas en el área: se ofrece desagregar una. */
+    var unbundleOffer by mutableStateOf<Pair<Product, com.example.colmado.data.UnbundleInfo>?>(null)
     var lastSale by mutableStateOf<CompletedSale?>(null)
 
     private var nextSuspendedId = 1
@@ -132,15 +135,35 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
 
     /** Un toque en la tarjeta agrega una unidad, respetando las existencias del área. */
     fun add(product: Product) {
-        if (product.soldOut && !allowsNegative()) {
-            message = "${product.name} está agotado"
+        // Productos cargados sin precio (p. ej. del catálogo del mercado cubano): primero hay que ponérselo
+        if (product.priceCents <= 0) {
+            message = "«${product.name}» no tiene precio. Pónselo en Almacén › Productos."
             return
         }
         val i = cart.indexOfFirst { it.product.id == product.id }
-        when {
-            i < 0 -> cart.add(CartLine(product, 1))
-            cart[i].qty < product.stock || allowsNegative() -> cart[i] = cart[i].copy(qty = cart[i].qty + 1)
-            else -> message = "Solo hay ${product.stock} ${product.unit} de ${product.name}"
+        val inCart = if (i < 0) 0 else cart[i].qty
+        if (inCart >= product.stock && !allowsNegative()) {
+            // Sin sueltos: si en el área queda una caja de la que salen, se ofrece desagregarla
+            store?.unbundleOffer(product.id)?.let { unbundleOffer = product to it; return }
+            message = if (product.soldOut) "${product.name} está agotado" else "Solo hay ${product.stock} ${product.unit} de ${product.name}"
+            return
+        }
+        if (i < 0) cart.add(CartLine(product, 1)) else cart[i] = cart[i].copy(qty = cart[i].qty + 1)
+    }
+
+    /** Desagrega una caja en el área y añade el suelto a la venta. */
+    fun confirmUnbundle() {
+        val (product, info) = unbundleOffer ?: return
+        unbundleOffer = null
+        val s = store ?: return
+        val user = userId ?: return
+        when (val r = s.unbundleOne(info, user)) {
+            is com.example.colmado.data.OperationResult.Done -> {
+                reload()
+                products.firstOrNull { it.id == product.id }?.let { add(it) }
+                message = "Desagregada 1 ${info.boxUnit} (${r.number}): ${com.example.colmado.data.Quantities.format(info.unitsMilli)} ${info.looseUnit} más de ${product.name}"
+            }
+            is com.example.colmado.data.OperationResult.Failed -> message = r.message
         }
     }
 

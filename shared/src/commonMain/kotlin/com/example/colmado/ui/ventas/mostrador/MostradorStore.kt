@@ -43,6 +43,18 @@ class MostradorStore(
 
     fun allowsNegativeStock(): Boolean = warehouse.allowNegativeStock()
 
+    // ---- Desagregación (v14): si no quedan sueltos, se puede abrir una caja del área
+
+    private val unbundler = com.example.colmado.data.UnbundleService(db, deviceCode)
+
+    /** La caja de la que sale [productId] si en esta área queda al menos una; si no, null. */
+    fun unbundleOffer(productId: String): com.example.colmado.data.UnbundleInfo? =
+        unbundler.boxOf(productId)?.takeIf { operations.stockOf(it.boxId, locationId) >= com.example.colmado.data.Qty.ONE }
+
+    /** Desagrega una caja en esta área (documento DES-…). */
+    fun unbundleOne(info: com.example.colmado.data.UnbundleInfo, userId: String): com.example.colmado.data.OperationResult =
+        unbundler.unbundle(locationId, info.boxId, com.example.colmado.data.Qty.ONE, userId)
+
     /** Recargo por pagar con transferencia, en centésimas de punto (10 % = 1000). */
     fun surchargeBp(): Long = settings.transferSurchargeBp()
     fun transferSurcharge(amountCents: Long): Long = settings.transferSurcharge(amountCents)
@@ -50,7 +62,12 @@ class MostradorStore(
     fun catalog(): List<Product> {
         val units = warehouse.units().associateBy { it.id }
         val categories = warehouse.categories().associateBy { it.id }
-        return db.stockQueries.productsWithStock(locationId).executeAsList().map { p ->
+        // Solo lo que ha llegado alguna vez a esta área (lo recién creado o cargado del catálogo no
+        // aparece como «agotado» hasta que se le dé salida al área); también el suelto de una caja que hay aquí
+        val present = db.stockQueries.stockRows().executeAsList().filter { it.location_id == locationId }.map { it.product_id }.toSet()
+        val all = db.stockQueries.catalogWithStock(locationId).executeAsList()
+        val loose = all.filter { it.id in present && it.unbundle_into_id != null }.mapNotNull { it.unbundle_into_id }.toSet()
+        return all.filter { it.id in present || it.id in loose }.map { p ->
             val categoryName = p.category_id?.let { categories[it]?.name }
             val (shape, color) = productArt(p.image_path, categoryName)
             Product(

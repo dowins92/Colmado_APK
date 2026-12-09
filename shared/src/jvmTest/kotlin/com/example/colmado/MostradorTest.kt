@@ -5,6 +5,9 @@ import com.example.colmado.data.DatabaseDriverFactory
 import com.example.colmado.data.DatabaseSeeder
 import com.example.colmado.data.OperationsService
 import com.example.colmado.data.Qty
+import com.example.colmado.data.ProductService
+import com.example.colmado.data.DocumentType
+import com.example.colmado.data.OperationLine
 import com.example.colmado.data.SampleData
 import com.example.colmado.data.UserService
 import com.example.colmado.data.createDatabase
@@ -47,7 +50,7 @@ class MostradorTest {
         val refresco = vm.products.first { it.name.startsWith("Refresco") }
         assertEquals(24, refresco.stock)
         assertEquals(35_000, refresco.priceCents)
-        assertTrue(vm.products.first { it.name == "Malta lata" }.soldOut) // no se envió al área
+        assertTrue(vm.products.none { it.name == "Malta lata" }) // nunca llegó al área: no aparece
         assertTrue(vm.categories.any { it.second == "Bebidas" })
     }
 
@@ -123,7 +126,14 @@ class MostradorTest {
         repeat(6) { vm.add(frijoles) }
         assertEquals(4, vm.cart.single().qty)
         assertNotNull(vm.message)
+        // La malta llega al área y se agota: aparece como agotada y no se puede vender
+        val maltaId = ProductService(db, device).all().first { it.name == "Malta lata" }.id
+        val central = ops.locations().first { it.kind == "CENTRAL" }.id
+        ops.post(DocumentType.ISSUE, admin, listOf(OperationLine(maltaId, Qty.units(1))), fromLocationId = central, toLocationId = area)
+        ops.post(DocumentType.INTERNAL_USE, admin, listOf(OperationLine(maltaId, Qty.units(1))), fromLocationId = area)
+        vm.reload()
         val malta = vm.products.first { it.name == "Malta lata" }
+        assertTrue(malta.soldOut)
         vm.message = null
         vm.add(malta)
         assertNull(vm.cart.firstOrNull { it.product.id == malta.id })

@@ -37,8 +37,12 @@ object SampleData {
 
     val count: Int get() = samples.size
 
-    /** Carga los productos de ejemplo; devuelve un resumen o el motivo por el que no se cargaron. */
-    fun load(db: ColmadoDatabase, deviceCode: String, userId: String): Result<String> {
+    /**
+     * Carga los productos de ejemplo; devuelve un resumen o el motivo por el que no se cargaron.
+     * Desde la app solo se crean los productos ([withStock] = false): el almacén no recibe nada
+     * hasta que se registre una entrada. Las pruebas automáticas los cargan con existencias.
+     */
+    fun load(db: ColmadoDatabase, deviceCode: String, userId: String, withStock: Boolean = true): Result<String> {
         val products = ProductService(db, deviceCode)
         if (products.all().isNotEmpty()) return Result.failure(IllegalStateException("Ya hay productos: los de ejemplo solo se cargan con el catálogo vacío"))
         val warehouse = WarehouseSettings(db, deviceCode)
@@ -67,6 +71,7 @@ object SampleData {
                 userId,
             ).getOrThrow()
         }
+        if (!withStock) return Result.success("${samples.size} productos de ejemplo creados en Productos (sin existencias: regístralas con una entrada al almacén)")
         val entry = operations.post(
             DocumentType.RECEIPT, userId,
             samples.map { OperationLine(ids.getValue(it), Qty.units(it.received), it.cost) },

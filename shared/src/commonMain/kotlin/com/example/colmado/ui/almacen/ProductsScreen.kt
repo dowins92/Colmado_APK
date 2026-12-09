@@ -61,7 +61,13 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<String?>(null) } // "new" o id del producto
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var market by remember { mutableStateOf(false) }
 
+    if (market) {
+        PlatformBackHandler { market = false }
+        MarketCatalogScreen(session, db, deviceCode, onDone = { msg -> market = false; notice = msg?.let { it to false }; version++ })
+        return
+    }
     editing?.let { target ->
         PlatformBackHandler { editing = null }
         ProductEditor(
@@ -79,11 +85,14 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
             ScanButton { code -> all.firstOrNull { it.barcode == code }?.let { notice = null; editing = it.id } ?: run { query = code } }
             ActionButton("+ Nuevo", Modifier.width(110.dp)) { notice = null; editing = "new" }
         }
+        ActionButton("Cargar productos del mercado cubano", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { notice = null; market = true }
+        val withoutPrice = all.count { it.active == 1L && it.price_cents <= 0 }
+        if (withoutPrice > 0) Text("$withoutPrice productos sin precio: no se pueden vender hasta que les pongas uno.", color = Danger, fontSize = 13.sp)
         if (all.isEmpty()) {
             AdminCard {
-                SectionTitle("Aún no hay productos", "Crea el primero o carga los ${SampleData.count} productos de ejemplo para probar Colmado (con su entrada al almacén y su salida al área de venta).")
+                SectionTitle("Aún no hay productos", "Crea el primero, carga los del mercado cubano o los ${SampleData.count} productos de ejemplo para probar Colmado. Solo se crean en Productos: las existencias llegan con las entradas al almacén.")
                 ActionButton("Cargar productos de ejemplo", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) {
-                    val r = SampleData.load(db, deviceCode, session.user.id)
+                    val r = SampleData.load(db, deviceCode, session.user.id, withStock = false)
                     notice = (r.getOrNull() ?: r.exceptionOrNull()?.message ?: "Error") to r.isFailure
                     version++
                 }
@@ -112,7 +121,8 @@ private fun ProductRow(p: ProductsFull, stock: Long, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(p.price_cents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold)
+            if (p.price_cents > 0) Text(p.price_cents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold)
+            else Text("Sin precio", color = Danger, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text("${Quantities.format(stock)} ${p.unit_abbr}", color = if (stock <= 0) Danger else Muted, fontSize = 12.sp)
         }
     }
@@ -236,6 +246,7 @@ private fun ProductEditor(session: Session, db: ColmadoDatabase, deviceCode: Str
                 }
             }
         }
+        if (product != null) UnbundleCard(session, db, deviceCode, product)
         if (product != null) CostHistoryCard(db, deviceCode, product)
     }
 }
@@ -272,5 +283,120 @@ private fun CostHistoryCard(db: ColmadoDatabase, deviceCode: String, product: Pr
             }
         }
         if (history.size > 6) TextLink(if (showAll) "Ver menos" else "Ver todo (${history.size})") { showAll = !showAll }
+    }
+}
+
+/**
+ * Catálogo del mercado cubano: los productos que más se venden en las mipymes, por categorías.
+ * Se eligen y se cargan sin precio ni costo (el costo llega con la entrada; el precio, al editarlos).
+ */
+@Composable
+private fun MarketCatalogScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onDone: (String?) -> Unit) {
+    val items = com.example.colmado.data.CubanMarket.items
+    val missing = remember { com.example.colmado.data.CubanMarket.missing(db, deviceCode) }
+    var selected by remember { mutableStateOf(missing) }
+    var query by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val q = query.trim().lowercase()
+
+    AlmacenScaffold("Productos del mercado cubano", onBack = { onDone(null) }) {
+        AdminCard {
+            SectionTitle("Elige los productos que vendes", "Los más vendidos hoy en las mipymes. Se cargan solo con su nombre y su categoría: sin precio ni costo.")
+            Text("El costo se pone solo con la primera entrada. El precio lo pones tú en Productos; mientras no tenga precio, el Mostrador no deja venderlo.", color = Muted, fontSize = 12.sp)
+            Field("Buscar", query, { query = it.take(40) })
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TextLink("Marcar todos") { selected = missing }
+                TextLink("Quitar todos", Danger) { selected = emptySet() }
+            }
+        }
+        com.example.colmado.data.CubanMarket.categories.forEach { category ->
+            val inCategory = items.filter { it.category == category && (q.isEmpty() || it.name.lowercase().contains(q)) }
+            if (inCategory.isEmpty()) return@forEach
+            val available = inCategory.filter { it.name in missing }.map { it.name }
+            val all = available.isNotEmpty() && available.all { it in selected }
+            AdminCard {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = available.isNotEmpty()) {
+                        selected = if (all) selected - available.toSet() else selected + available
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(all, onCheckedChange = null, enabled = available.isNotEmpty(),
+                        colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = ColmadoColors.Blue))
+                    Text(category, color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                    Text("${available.count { it in selected }} de ${inCategory.size}", color = Muted, fontSize = 13.sp)
+                }
+                inCategory.forEach { item ->
+                    val already = item.name !in missing
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = !already) {
+                            selected = if (item.name in selected) selected - item.name else selected + item.name
+                        }.padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(!already && item.name in selected, onCheckedChange = null, enabled = !already,
+                            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = ColmadoColors.Blue))
+                        Text(item.name, color = if (already) Muted else ColmadoColors.NavyText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        if (already) Text("Ya está", color = Success, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        Notice(error, true)
+        ActionButton(
+            if (selected.isEmpty()) "Elige al menos un producto" else "Cargar ${selected.size} productos",
+            Modifier.fillMaxWidth(), enabled = selected.isNotEmpty(),
+        ) {
+            com.example.colmado.data.CubanMarket.load(db, deviceCode, session.user.id, items.filter { it.name in selected }).fold(
+                onSuccess = { n -> onDone("$n productos cargados sin precio ni costo. Ponles precio en Productos antes de venderlos; el costo llegará con la primera entrada.") },
+                onFailure = { error = it.message ?: "No se pudieron cargar" },
+            )
+        }
+    }
+}
+
+/**
+ * Desagregación (v14): una caja que también se vende suelta. Se activa en la caja; Colmado crea el
+ * producto suelto, con su propio precio, y la caja se desagrega al darle salida o en el área.
+ */
+@Composable
+private fun UnbundleCard(session: Session, db: ColmadoDatabase, deviceCode: String, product: ProductsFull) {
+    val service = remember { com.example.colmado.data.UnbundleService(db, deviceCode) }
+    var version by remember { mutableIntStateOf(0) }
+    val info = remember(product.id, version) { service.infoOf(product.id) }
+    val fromBox = remember(product.id, version) { if (info == null) service.boxOf(product.id) else null }
+    var enabled by remember(product.id, version) { mutableStateOf(info != null) }
+    var units by remember(product.id, version) { mutableStateOf(info?.let { Quantities.format(it.unitsMilli) } ?: "") }
+    var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    AdminCard {
+        // El suelto: solo dice de qué caja sale
+        if (fromBox != null) {
+            SectionTitle("Producto suelto", "Sale de desagregar «${fromBox.boxName}» (${Quantities.format(fromBox.unitsMilli)} ${fromBox.looseUnit} por ${fromBox.boxUnit}). Su costo viene de la caja; su precio es el de este producto.")
+            return@AdminCard
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                SectionTitle("Se puede desagregar", "Para lo que se compra en cajas y también se vende suelto (cigarros, cervezas, refrescos…)")
+            }
+            Switch(enabled, { enabled = it; notice = null }, colors = SwitchDefaults.colors(checkedTrackColor = ColmadoColors.Orange))
+        }
+        notice?.let { Notice(it.first, it.second) }
+        if (enabled) {
+            Field("Unidades que trae cada ${product.unit_abbr}", units, { units = it.filter { c -> c.isDigit() }.take(4); notice = null }, keyboard = KeyboardType.Number)
+            info?.let { Text("Producto suelto: ${it.looseName}. Ponle su precio de venta en su ficha (puede ser mayor que su parte de la caja).", color = Muted, fontSize = 13.sp) }
+                ?: Text("Al guardar se crea el producto suelto «… (suelto)», en unidades y sin precio. Su costo será el de la caja ÷ las unidades.", color = Muted, fontSize = 13.sp)
+            ActionButton(if (info == null) "Activar desagregación" else "Guardar unidades", Modifier.fillMaxWidth(), color = ColmadoColors.Blue, enabled = units.isNotBlank()) {
+                val u = (units.toLongOrNull() ?: 0) * com.example.colmado.data.Qty.ONE
+                service.enable(product.id, u, session.user.id).fold(
+                    onSuccess = { notice = (if (info == null) "Listo: se creó el producto suelto. Ponle su precio en Productos." else "Unidades guardadas") to false; version++ },
+                    onFailure = { notice = (it.message ?: "No se pudo") to true },
+                )
+            }
+        } else if (info != null) {
+            Text("Al desactivarla, el producto suelto y su historial se conservan.", color = Muted, fontSize = 13.sp)
+            ActionButton("Desactivar desagregación", Modifier.fillMaxWidth(), color = Danger) {
+                service.disable(product.id, session.user.id); notice = "Desagregación desactivada" to false; version++
+            }
+        }
     }
 }

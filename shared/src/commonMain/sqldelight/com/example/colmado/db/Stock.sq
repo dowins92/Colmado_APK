@@ -22,25 +22,40 @@ quantityOf:
 SELECT qty_milli FROM stock WHERE product_id = ? AND location_id = ?;
 
 -- Catálogo de un punto de venta: productos vigentes con su existencia en esa ubicación
+-- Solo lo que ha tenido existencias en esa ubicación: un producto recién creado o cargado del
+-- catálogo no aparece (ni como agotado) hasta su primera entrada o salida hacia allí
 productsWithStock:
+SELECT product.*, stock.qty_milli AS qty_milli
+FROM product
+JOIN stock ON stock.product_id = product.id AND stock.location_id = :locationId
+WHERE product.deleted_at IS NULL AND product.active = 1
+ORDER BY product.name;
+
+-- Todos los productos vigentes con su existencia en una ubicación (0 si nunca llegó)
+catalogWithStock:
 SELECT product.*, COALESCE(stock.qty_milli, 0) AS qty_milli
 FROM product
 LEFT JOIN stock ON stock.product_id = product.id AND stock.location_id = :locationId
 WHERE product.deleted_at IS NULL AND product.active = 1
 ORDER BY product.name;
 
--- Alertas: productos por debajo del mínimo en una ubicación
+-- Alertas: productos por debajo del mínimo en una ubicación (solo los que han tenido existencias
+-- allí: un producto recién creado o cargado del catálogo no está «agotado» en todas partes)
 belowMinimum:
-SELECT product.*, COALESCE(stock.qty_milli, 0) AS qty_milli
+SELECT product.*, stock.qty_milli AS qty_milli
 FROM product
-LEFT JOIN stock ON stock.product_id = product.id AND stock.location_id = :locationId
+JOIN stock ON stock.product_id = product.id AND stock.location_id = :locationId
 WHERE product.deleted_at IS NULL AND product.active = 1
-  AND COALESCE(stock.qty_milli, 0) <= product.min_stock_milli
+  AND stock.qty_milli <= product.min_stock_milli
 ORDER BY product.name;
 
 -- Todas las existencias (para el inventario general por ubicación)
 allStock:
 SELECT * FROM stock WHERE qty_milli <> 0;
+
+-- Productos que han tenido existencias en cada ubicación (aunque hoy estén en 0)
+stockRows:
+SELECT * FROM stock;
 
 -- Existencia total de un producto en todas las ubicaciones
 totalOf:

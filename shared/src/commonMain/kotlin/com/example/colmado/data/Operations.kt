@@ -53,7 +53,8 @@ class OperationsService(
     }
 
     fun documents(kind: OperationKind, limit: Long = 60): List<Document> =
-        db.documentsQueries.documentsOfTypes(kind.types.map { it.name }, limit).executeAsList()
+        // Las desagregaciones (DES-…) se ven junto a las salidas
+        db.documentsQueries.documentsOfTypes((kind.types + if (kind == OperationKind.Salidas) listOf(DocumentType.UNBUNDLE) else emptyList()).map { it.name }, limit).executeAsList()
 
     fun pendingTransfers(): List<Document> = db.documentsQueries.pendingOfType(DocumentType.TRANSFER.name).executeAsList()
 

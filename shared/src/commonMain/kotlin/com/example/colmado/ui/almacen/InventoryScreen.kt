@@ -34,7 +34,8 @@ fun InventoryScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit)
     val products = remember { ProductService(db, deviceCode).all().filter { it.active == 1L } }
     val locations = remember { db.locationsQueries.selectActive().executeAsList() }
     // producto → (ubicación → cantidad)
-    val stock = remember { db.stockQueries.allStock().executeAsList().groupBy({ it.product_id }, { it.location_id to it.qty_milli }).mapValues { it.value.toMap() } }
+    // Solo lo que ha entrado alguna vez (un producto recién creado o del catálogo no está en el inventario hasta su primera entrada)
+    val stock = remember { db.stockQueries.stockRows().executeAsList().groupBy({ it.product_id }, { it.location_id to it.qty_milli }).mapValues { it.value.toMap() } }
     var locationId by remember { mutableStateOf<String?>(null) } // null = todas
     var query by remember { mutableStateOf("") }
     var onlyAlerts by remember { mutableStateOf(false) }
@@ -54,6 +55,8 @@ fun InventoryScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit)
         val q = query.trim().lowercase()
         val rows = products.filter { p ->
             val qty = qtyOf(p.id)
+            val inInventory = stock[p.id]?.let { m -> locationId == null || m.containsKey(locationId) } == true
+            inInventory &&
             (q.isEmpty() || p.name.lowercase().contains(q) || (p.barcode ?: "").contains(q)) && (!onlyAlerts || qty <= p.min_stock_milli)
         }
         val totalValue = rows.sumOf { p -> maxOf(0L, qtyOf(p.id)) * p.cost_cents / Qty.ONE }
@@ -65,12 +68,12 @@ fun InventoryScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("${rows.size} productos", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
-                    val alerts = products.count { qtyOf(it.id) <= it.min_stock_milli }
+                    val alerts = rows.count { qtyOf(it.id) <= it.min_stock_milli }
                     if (alerts > 0) Text("$alerts bajo el mínimo", color = Danger, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
-        if (products.isEmpty()) Text("No hay productos. Créalos en Inventario → Productos.", color = Muted)
+        if (rows.isEmpty() && query.isBlank() && !onlyAlerts) Text(if (products.isEmpty()) "No hay productos. Créalos en Almacén › Productos." else "Todavía no ha entrado mercancía. Los productos aparecen aquí con su primera entrada al almacén.", color = Muted)
         rows.forEach { p ->
             val qty = qtyOf(p.id)
             val (label, color) = when {

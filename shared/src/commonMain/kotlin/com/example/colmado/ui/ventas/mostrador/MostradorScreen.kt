@@ -180,6 +180,21 @@ fun MostradorScreen(
             }
         }
         MessageBanner(vm.message, onDismiss = { vm.message = null }, modifier = Modifier.align(Alignment.TopCenter))
+        // Sin sueltos pero con cajas en el área: desagregar una (queda el documento DES-…)
+        vm.unbundleOffer?.let { (product, info) ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { vm.unbundleOffer = null }, containerColor = Color.White,
+                title = { androidx.compose.material3.Text("No quedan sueltos", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
+                text = {
+                    androidx.compose.material3.Text(
+                        "No quedan unidades de «${product.name}». ¿Desagregar 1 ${info.boxUnit} de «${info.boxName}»? Entrarán ${com.example.colmado.data.Quantities.format(info.unitsMilli)} ${info.looseUnit} y se añadirá una a la venta.",
+                        color = ColmadoColors.NavyText,
+                    )
+                },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.confirmUnbundle() }) { androidx.compose.material3.Text("Desagregar 1 ${info.boxUnit}", fontWeight = FontWeight.Bold) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.unbundleOffer = null }) { androidx.compose.material3.Text("Cancelar") } },
+            )
+        }
     }
 
     if (showSuspended) {

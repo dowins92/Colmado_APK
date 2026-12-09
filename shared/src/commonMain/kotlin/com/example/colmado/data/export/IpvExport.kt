@@ -87,7 +87,7 @@ object IpvExport {
         if (r.differenceCents != 0L) {
             sheet.row(Cell.T("Diferencia (descuentos, recargos, cambios de precio)", CellStyle.Normal), Cell.Empty, Cell.Empty, Cell.N(money(r.differenceCents), CellStyle.Money))
         }
-        if (other) sheet.row(Cell.T("«Otros»: mermas, ajustes o traslados del área durante el turno.", CellStyle.Subtitle))
+        if (other) sheet.row(Cell.T("«Otros»: mermas, ajustes, traslados o cajas desagregadas en el área durante el turno.", CellStyle.Subtitle))
         sheet.row()
         sheet.row()
         sheet.row(Cell.T("Entregó: ______________________"), Cell.Empty, Cell.Empty, Cell.Empty, Cell.Empty, Cell.T("Recibió: ______________________"))
@@ -166,7 +166,7 @@ object IpvExport {
         }
         if (other) {
             y += 13
-            pdf.text(m, y, "«Otros»: mermas, ajustes o traslados del área durante el turno.", 8.5f, gray = 0.45f)
+            pdf.text(m, y, "«Otros»: mermas, ajustes, traslados o cajas desagregadas en el área durante el turno.", 8.5f, gray = 0.45f)
         }
         // Firmas
         val sy = minOf(y + 46, pdf.pageHeight - m - 10)

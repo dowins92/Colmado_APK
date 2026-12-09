@@ -47,7 +47,8 @@ data class IpvReport(
  * abrió la caja (vale también en los equipos que reciben los datos por la sincronización).
  */
 class IpvService(private val db: ColmadoDatabase, private val deviceCode: String) {
-    private val receiving = setOf(DocumentType.ISSUE.name, DocumentType.TRANSFER.name, DocumentType.RECEIPT.name, DocumentType.PURCHASE.name)
+    // La desagregación cuenta como entrada para el suelto (la baja de la caja va en «Otros»)
+    private val receiving = setOf(DocumentType.ISSUE.name, DocumentType.TRANSFER.name, DocumentType.RECEIPT.name, DocumentType.PURCHASE.name, DocumentType.UNBUNDLE.name)
 
     fun of(sessionId: String, business: String? = null): IpvReport? {
         val s = db.cashQueries.sessionById(sessionId).executeAsOneOrNull() ?: return null

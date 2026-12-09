@@ -125,9 +125,9 @@ class WarehouseControlTest {
         assertEquals(7_000, r.shrinkageCents) // 2 × 35
         assertEquals("Cerveza lata", r.topSold.first().name)
         assertTrue(r.entriesCents > 0)
-        // Malta: 0 en el área → agotada; Frijoles: 4 < mínimo 5
+        // Malta: nunca llegó al área → no es una alerta allí; Frijoles: 4 < mínimo 5
         val alerts = AlertsService(db, device).stock()
-        assertTrue(alerts.any { it.name == "Malta lata" && it.soldOut })
+        assertTrue(alerts.none { it.name == "Malta lata" })
         assertTrue(alerts.any { it.name == "Frijoles negros" && !it.soldOut })
     }
 

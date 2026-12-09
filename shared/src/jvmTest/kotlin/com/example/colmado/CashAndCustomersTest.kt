@@ -222,7 +222,7 @@ class ClosingStockTest {
         // Con la caja abierta se ve lo de ahora
         val agua = cash.summary(id)!!.remaining.first { it.name == "Agua natural 1 L" }
         assertEquals(Qty.units(28), agua.qtyMilli)
-        assertTrue(cash.summary(id)!!.remaining.any { it.name == "Malta lata" && it.qtyMilli <= 0 }) // agotado
+        assertTrue(cash.summary(id)!!.remaining.none { it.name == "Malta lata" }) // nunca llegó al área
         cash.close(id, 30_000, null, admin).getOrThrow()
         // Después entra más agua al área: el cierre sigue mostrando lo que quedó ese día
         val central = ops.locations().first { it.kind == "CENTRAL" }.id

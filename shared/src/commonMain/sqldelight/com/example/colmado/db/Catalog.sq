@@ -39,7 +39,10 @@ CREATE TABLE product (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
-    origin_device TEXT NOT NULL
+    origin_device TEXT NOT NULL,
+    -- v14: desagregación: el producto suelto en que se convierte (p. ej. caja → cigarro) y cuántos trae
+    unbundle_into_id TEXT REFERENCES product(id),
+    unbundle_qty_milli INTEGER
 );
 
 -- Un código de barras no puede repetirse entre productos vigentes
@@ -117,3 +120,7 @@ UPDATE product SET active = ?, updated_at = ? WHERE id = ?;
 
 updateCost:
 UPDATE product SET cost_cents = ?, updated_at = ? WHERE id = ?;
+
+-- v14: activa, cambia o quita la desagregación de un producto
+setUnbundle:
+UPDATE product SET unbundle_into_id = ?, unbundle_qty_milli = ?, updated_at = ? WHERE id = ?;

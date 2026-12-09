@@ -28,7 +28,8 @@ CREATE TABLE document (
         'SUPPLIER_RETURN',
         'TRANSFER',                            -- Transferencias entre ubicaciones
         'ADJUSTMENT', 'PHYSICAL_COUNT',        -- Ajustes y conteo físico
-        'PRODUCTION'                           -- v11: producción en un área de elaboración
+        'PRODUCTION',                          -- v11: producción en un área de elaboración
+        'UNBUNDLE'                             -- v14: desagregación (cajas → sueltos)
     )),
     number INTEGER NOT NULL,                   -- consecutivo por tipo y dispositivo
     status TEXT NOT NULL CHECK (status IN ('DRAFT', 'CONFIRMED', 'CANCELLED')),

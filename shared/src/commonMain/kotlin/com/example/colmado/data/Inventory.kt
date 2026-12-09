@@ -21,7 +21,8 @@ enum class DocumentType(val direction: Direction, val label: String) {
     ADJUSTMENT(Direction.SIGNED, "Ajuste"),
     PHYSICAL_COUNT(Direction.SIGNED, "Conteo físico"),
     /** Producción en un área de elaboración: consume materias primas (−) y da el producto elaborado (+). */
-    PRODUCTION(Direction.SIGNED, "Producción");
+    PRODUCTION(Direction.SIGNED, "Producción"),
+    UNBUNDLE(Direction.SIGNED, "Desagregación");
 
     enum class Direction { IN, OUT, MOVE, SIGNED }
 }

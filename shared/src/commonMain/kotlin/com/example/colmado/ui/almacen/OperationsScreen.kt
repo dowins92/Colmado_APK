@@ -87,6 +87,12 @@ fun OperationsScreen(kind: OperationKind, session: Session, db: ColmadoDatabase,
             val pending = remember(version) { if (kind == OperationKind.Transferencias) ops.pendingTransfers() else emptyList() }
             notice?.let { Notice(it.first, it.second) }
             ActionButton("+ Nueva ${kind.singular.lowercase()}", Modifier.fillMaxWidth()) { notice = null; mode = OpMode.New }
+            // Desagregar cajas que ya están en un área (o en el almacén)
+            if (kind == OperationKind.Salidas) {
+                var unbundling by remember { mutableStateOf(false) }
+                ActionButton("Desagregar cajas", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { notice = null; unbundling = true }
+                if (unbundling) UnbundleDialog(session, db, deviceCode, ops, onDismiss = { unbundling = false }) { msg -> notice = msg to false; unbundling = false; version++ }
+            }
             if (pending.isNotEmpty()) {
                 AdminCard {
                     SectionTitle("Pendientes de recibir", "Mueven las existencias al confirmar la recepción en destino")
@@ -121,6 +127,7 @@ private fun DocumentRow(d: Document, ops: OperationsService, onClick: () -> Unit
 }
 
 private fun route(d: Document, ops: OperationsService): String = when {
+    d.type == DocumentType.UNBUNDLE.name -> "Desagregación en ${ops.locationName(d.location_to_id)}"
     d.location_from_id != null && d.location_to_id != null -> "${ops.locationName(d.location_from_id)} → ${ops.locationName(d.location_to_id)}"
     d.location_to_id != null -> "a ${ops.locationName(d.location_to_id)}" + (ops.partyName(d.party_id)?.let { " · $it" } ?: "")
     else -> "de ${ops.locationName(d.location_from_id)}" + (ops.partyName(d.party_id)?.let { " · $it" } ?: "")
@@ -141,6 +148,8 @@ internal fun StatusChip(status: String, modifier: Modifier = Modifier) {
 
 private class EditLine(val product: ProductsFull) {
     var qty by mutableStateOf("")
+    // Salida de una caja desagregable: llega al destino ya desagregada en sueltos
+    var unbundle by mutableStateOf(false)
     var cost by mutableStateOf(if (product.cost_cents > 0) product.cost_cents.centsText() else "")
     // Vencimiento del lote (dd/mm/aaaa), opcional en las entradas
     var expires by mutableStateOf("")
@@ -245,7 +254,21 @@ private fun OperationEditor(
 
         AdminCard {
             SectionTitle("Productos", if (lines.isEmpty()) "Añade lo que ${if (isEntry) "entra" else "sale"}" else "${lines.size} productos")
-            lines.forEach { l -> LineEditor(l, isEntry, if (needsFrom) from else null, ops, currencyCode, rateMicro) { lines.remove(l) } }
+            val unbundler = remember { com.example.colmado.data.UnbundleService(db, deviceCode) }
+            lines.forEach { l ->
+                LineEditor(l, isEntry, if (needsFrom) from else null, ops, currencyCode, rateMicro) { lines.remove(l) }
+                // Salida a un área: las cajas desagregables se pueden enviar en cajas o desagregadas
+                if (type == DocumentType.ISSUE) remember(l.product.id) { unbundler.infoOf(l.product.id) }?.let { info ->
+                    Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Enviar:", color = Muted, fontSize = 13.sp)
+                        Choice("En ${info.boxUnit}", !l.unbundle) { l.unbundle = false }
+                        Choice("Desagregado (${Quantities.format(info.unitsMilli)} ${info.looseUnit} c/u)", l.unbundle) { l.unbundle = true }
+                    }
+                    if (l.unbundle) Quantities.parse(l.qty)?.let { q ->
+                        Text("Llegarán ${Quantities.format(q * info.unitsMilli / Qty.ONE)} ${info.looseUnit} de «${info.looseName}»", color = ColmadoColors.Blue, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+            }
             ActionButton("+ Añadir producto", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { picking = true; error = null }
             if (isEntry && lines.isNotEmpty()) {
                 val total = lines.sumOf { l -> (Quantities.parse(l.qty) ?: 0) * (parseCents(l.cost) ?: 0) / Qty.ONE }
@@ -274,7 +297,10 @@ private fun OperationEditor(
                         OperationLine(l.product.id, qty, com.example.colmado.data.Rates.toBase(typed, rate), expires, foreignCostCents = typed)
                     } else OperationLine(l.product.id, qty, typed, expires)
                 }
-                when (val r = ops.post(
+                val unbundled = if (type == DocumentType.ISSUE) lines.filter { it.unbundle }.map { it.product.id }.toSet() else emptySet()
+                when (val r = if (unbundled.isNotEmpty() && from != null && to != null)
+                    com.example.colmado.data.UnbundleService(db, deviceCode).issue(from!!, to!!, parsed, unbundled, session.user.id, notes)
+                else ops.post(
                     type, session.user.id, parsed, if (needsFrom) from else null, if (needsTo) to else null, partyId, reasonId, notes,
                     currencyCode = if (isEntry) currencyCode else null, rateMicro = if (isEntry) rateMicro else null,
                 )) {
@@ -353,7 +379,10 @@ internal fun ProductPicker(
     onCreate: (barcode: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val products = remember { ProductService(db, deviceCode).all().filter { it.active == 1L } }
+    // Con origen (salidas y transferencias) solo se puede elegir lo que hay allí; en las entradas, todo
+    val products = remember(origin) {
+        ProductService(db, deviceCode).all().filter { it.active == 1L && (origin == null || ops.stockOf(it.id, origin) > 0) }
+    }
     var query by remember { mutableStateOf("") }
     var unknownCode by remember { mutableStateOf<String?>(null) }
     AlertDialog(
@@ -377,7 +406,7 @@ internal fun ProductPicker(
                 val q = query.trim().lowercase()
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val shown = products.filter { q.isEmpty() || it.name.lowercase().contains(q) || (it.barcode ?: "").contains(q) }
-                    if (shown.isEmpty()) Text(if (products.isEmpty()) "No hay productos todavía." else "Ningún producto coincide.", color = Muted)
+                    if (shown.isEmpty()) Text(if (products.isEmpty()) (if (origin != null) "No hay existencias en el origen. Registra antes una entrada." else "No hay productos todavía.") else "Ningún producto coincide.", color = Muted)
                     shown.forEach { p ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColmadoColors.Background).clickable { onPick(p) }.padding(8.dp),
@@ -463,7 +492,7 @@ private fun DocumentDetail(
             DetailRow("Fecha", formatDateTime(doc.created_at))
             DetailRow("Registró", ops.userName(doc.user_id))
             doc.location_from_id?.let { DetailRow("Sale de", ops.locationName(it)) }
-            doc.location_to_id?.let { DetailRow(if (isEntry) "Entra en" else "Hacia", ops.locationName(it)) }
+            doc.location_to_id?.let { DetailRow(if (isEntry) "Entra en" else if (type == DocumentType.UNBUNDLE) "En" else "Hacia", ops.locationName(it)) }
             ops.partyName(doc.party_id)?.let { DetailRow("Proveedor", it) }
             if (doc.currency_code != null && doc.exchange_rate_micro != null) DetailRow("Moneda", "${doc.currency_code} · tasa 1 ${doc.currency_code} = ${com.example.colmado.data.Rates.format(doc.exchange_rate_micro)}")
             ops.reasonName(doc.reason_id)?.let { DetailRow("Motivo", it) }
@@ -525,4 +554,49 @@ private fun DetailRow(label: String, value: String) {
         Text(label, color = Muted, fontSize = 14.sp, modifier = Modifier.width(96.dp))
         Text(value, color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+/** Desagregar cajas que ya están en una ubicación (DES-…): baja de cajas y alta de sueltos. */
+@Composable
+private fun UnbundleDialog(session: Session, db: ColmadoDatabase, deviceCode: String, ops: OperationsService, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val service = remember { com.example.colmado.data.UnbundleService(db, deviceCode) }
+    val locations = remember { ops.locations() }
+    val boxes = remember { service.boxes() }
+    var locationId by remember { mutableStateOf(locations.firstOrNull { it.kind == "SALES_AREA" }?.id ?: locations.firstOrNull()?.id) }
+    var boxId by remember { mutableStateOf(boxes.firstOrNull()?.boxId) }
+    var count by remember { mutableStateOf("1") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Color.White,
+        title = { Text("Desagregar cajas", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (boxes.isEmpty()) { Text("Ningún producto se desagrega todavía. Actívalo en la ficha del producto (Productos › «Se puede desagregar»).", color = Muted); return@Column }
+                ChoiceRow("¿Dónde?") { locations.forEach { l -> Choice(l.name, l.id == locationId) { locationId = l.id; error = null } } }
+                ChoiceRow("Producto") {
+                    boxes.forEach { b ->
+                        val stock = locationId?.let { ops.stockOf(b.boxId, it) } ?: 0
+                        Choice("${b.boxName} (hay ${Quantities.format(stock)})", b.boxId == boxId) { boxId = b.boxId; error = null }
+                    }
+                }
+                Field("Cuántas cajas", count, { count = it.filter(Char::isDigit).take(4); error = null }, keyboard = KeyboardType.Number)
+                boxes.firstOrNull { it.boxId == boxId }?.let { b ->
+                    val n = count.toLongOrNull() ?: 0
+                    Text("Salen $n ${b.boxUnit} y entran ${Quantities.format(n * b.unitsMilli)} ${b.looseUnit} de «${b.looseName}»", color = ColmadoColors.Blue, fontSize = 13.sp)
+                }
+                Notice(error, true)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = boxes.isNotEmpty() && (count.toLongOrNull() ?: 0) > 0, onClick = {
+                val loc = locationId ?: return@TextButton
+                val box = boxId ?: return@TextButton
+                when (val r = service.unbundle(loc, box, (count.toLongOrNull() ?: 0) * Qty.ONE, session.user.id)) {
+                    is OperationResult.Done -> onDone("Desagregación ${r.number} registrada")
+                    is OperationResult.Failed -> error = r.message
+                }
+            }) { Text("Desagregar", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
