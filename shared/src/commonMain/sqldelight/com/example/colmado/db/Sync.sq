@@ -321,3 +321,45 @@ CREATE TRIGGER customer_payment_sync_update AFTER UPDATE ON customer_payment
 BEGIN
     INSERT INTO sync_outbox(table_name, row_id) VALUES ('customer_payment', new.id);
 END;
+
+-- v11: fichas de costo del Área de Elaboración
+CREATE TRIGGER recipe_sync_insert AFTER INSERT ON recipe
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe', new.id);
+END;
+
+CREATE TRIGGER recipe_sync_update AFTER UPDATE ON recipe
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe', new.id);
+END;
+
+CREATE TRIGGER recipe_line_sync_insert AFTER INSERT ON recipe_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe_line', new.id);
+END;
+
+CREATE TRIGGER recipe_line_sync_update AFTER UPDATE ON recipe_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe_line', new.id);
+END;
+
+-- v12: pedidos de materias primas del Área de Elaboración
+CREATE TRIGGER supply_request_sync_insert AFTER INSERT ON supply_request
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request', new.id);
+END;
+
+CREATE TRIGGER supply_request_sync_update AFTER UPDATE ON supply_request
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request', new.id);
+END;
+
+CREATE TRIGGER supply_request_line_sync_insert AFTER INSERT ON supply_request_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request_line', new.id);
+END;
+
+CREATE TRIGGER supply_request_line_sync_update AFTER UPDATE ON supply_request_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request_line', new.id);
+END;

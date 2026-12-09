@@ -13,13 +13,15 @@ enum class DocumentType(val direction: Direction, val label: String) {
     SALE_RETURN(Direction.IN, "Devolución de venta"),
     PURCHASE(Direction.IN, "Compra a proveedor"),
     RECEIPT(Direction.IN, "Recepción de mercancía"),
-    ISSUE(Direction.MOVE, "Salida a área de venta"),
+    ISSUE(Direction.MOVE, "Salida a venta o elaboración"),
     INTERNAL_USE(Direction.OUT, "Consumo interno"),
     SHRINKAGE(Direction.OUT, "Merma / dañado"),
     SUPPLIER_RETURN(Direction.OUT, "Devolución a proveedor"),
     TRANSFER(Direction.MOVE, "Transferencia"),
     ADJUSTMENT(Direction.SIGNED, "Ajuste"),
-    PHYSICAL_COUNT(Direction.SIGNED, "Conteo físico");
+    PHYSICAL_COUNT(Direction.SIGNED, "Conteo físico"),
+    /** Producción en un área de elaboración: consume materias primas (−) y da el producto elaborado (+). */
+    PRODUCTION(Direction.SIGNED, "Producción");
 
     enum class Direction { IN, OUT, MOVE, SIGNED }
 }

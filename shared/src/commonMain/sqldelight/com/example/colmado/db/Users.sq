@@ -1,10 +1,11 @@
--- Usuarios. Siempre hay un único ADMIN (acceso a todo el sistema); el resto son SELLER (vendedores),
--- que solo acceden al módulo de Ventas y con los permisos que el administrador les asigne.
+-- Usuarios. Siempre hay un único ADMIN (acceso a todo el sistema). El resto son SELLER (vendedores),
+-- que acceden al Área de Venta con los permisos que el administrador les asigne, o PRODUCER
+-- (elaboradores, v12), que producen en su área de elaboración sin ver costos.
 -- Todos inician sesión eligiendo su nombre y tecleando un PIN; se guarda el hash, nunca el PIN.
 CREATE TABLE app_user (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('ADMIN', 'SELLER')),
+    role TEXT NOT NULL CHECK (role IN ('ADMIN', 'SELLER', 'PRODUCER')), -- v12: PRODUCER = elaborador
     pin_hash TEXT NOT NULL,
     pin_salt TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
@@ -48,7 +49,7 @@ selectForLogin:
 SELECT * FROM app_user WHERE deleted_at IS NULL AND active = 1 ORDER BY role, name;
 
 selectSellers:
-SELECT * FROM app_user WHERE role = 'SELLER' AND deleted_at IS NULL ORDER BY name;
+SELECT * FROM app_user WHERE role <> 'ADMIN' AND deleted_at IS NULL ORDER BY name;
 
 selectById:
 SELECT * FROM app_user WHERE id = ?;
@@ -60,10 +61,10 @@ updatePin:
 UPDATE app_user SET pin_hash = ?, pin_salt = ?, updated_at = ? WHERE id = ?;
 
 setActive:
-UPDATE app_user SET active = ?, updated_at = ? WHERE id = ? AND role = 'SELLER';
+UPDATE app_user SET active = ?, updated_at = ? WHERE id = ? AND role <> 'ADMIN';
 
 softDelete:
-UPDATE app_user SET deleted_at = :now, updated_at = :now WHERE id = :id AND role = 'SELLER';
+UPDATE app_user SET deleted_at = :now, updated_at = :now WHERE id = :id AND role <> 'ADMIN';
 
 permissionsOf:
 SELECT permission FROM user_permission WHERE user_id = ?;

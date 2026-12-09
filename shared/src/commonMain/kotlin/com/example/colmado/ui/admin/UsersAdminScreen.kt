@@ -43,23 +43,32 @@ import com.example.colmado.ui.theme.ColmadoColors
 
 /** Gestión de usuarios: un único administrador y los vendedores con sus permisos y áreas. */
 @Composable
-fun UsersAdminScreen(session: Session, users: UserService, salesAreas: List<Location>, onBack: () -> Unit) {
+fun UsersAdminScreen(
+    session: Session,
+    users: UserService,
+    salesAreas: List<Location>,
+    onBack: () -> Unit,
+    /** Áreas de elaboración (vacío si la licencia no incluye Elaboración): permiten crear elaboradores. */
+    productionAreas: List<Location> = emptyList(),
+    /** La licencia incluye Elaboración: se pueden crear elaboradores aunque aún no haya áreas de elaboración. */
+    producersEnabled: Boolean = productionAreas.isNotEmpty(),
+) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) } // fuerza la relectura tras cada cambio
     val selected = remember(selectedId, version) { selectedId?.let { users.sellers().firstOrNull { s -> s.id == it } } }
 
     if (selected != null) {
         PlatformBackHandler { selectedId = null }
-        SellerDetail(session, users, selected, salesAreas, onChanged = { version++ }, onBack = { selectedId = null })
+        SellerDetail(session, users, selected, if (selected.role == "PRODUCER") productionAreas else salesAreas, onChanged = { version++ }, onBack = { selectedId = null })
     } else if (com.example.colmado.LocalDesktopShell.current) {
         // PC: tabla de usuarios con indicadores, buscador y filtros
         val openAccount = com.example.colmado.ui.account.LocalOpenUserMenu.current
         DesktopUsersList(
-            session, users, salesAreas, version,
+            session, users, salesAreas, productionAreas, producersEnabled, version,
             onOpen = { selectedId = it }, onChanged = { version++ }, onOpenOwnAccount = { openAccount?.invoke() },
         )
     } else {
-        UsersList(session, users, salesAreas, version, onOpen = { selectedId = it }, onChanged = { version++ }, onBack = onBack)
+        UsersList(session, users, salesAreas, productionAreas, producersEnabled, version, onOpen = { selectedId = it }, onChanged = { version++ }, onBack = onBack)
     }
 }
 
@@ -68,6 +77,8 @@ private fun UsersList(
     session: Session,
     users: UserService,
     salesAreas: List<Location>,
+    productionAreas: List<Location>,
+    withProducers: Boolean,
     version: Int,
     onOpen: (String) -> Unit,
     onChanged: () -> Unit,
@@ -82,18 +93,29 @@ private fun UsersList(
         }
         AdminCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { SectionTitle("Vendedores", "${sellers.size} en total · solo acceden a Ventas") }
-                if (!creating) TextLink("+ Nuevo vendedor") { creating = true }
+                Column(Modifier.weight(1f)) {
+                    SectionTitle(
+                        if (withProducers) "Vendedores y elaboradores" else "Vendedores",
+                        "${sellers.size} en total · " + if (withProducers) "Ventas o Elaboración" else "solo acceden a Ventas",
+                    )
+                }
+                if (!creating) TextLink(if (withProducers) "+ Nuevo usuario" else "+ Nuevo vendedor") { creating = true }
             }
             if (creating) {
                 NewSellerForm(
+                    allowProducer = withProducers,
                     onCancel = { creating = false },
-                    onCreate = { name, pin ->
+                    onCreate = { name, pin, producer ->
                         try {
                             // Por defecto: puede poner ventas en espera y trabaja en la única área (si solo hay una)
-                            val areas = if (salesAreas.size == 1) setOf(salesAreas.single().id) else emptySet()
-                            val id = users.createSeller(name, pin, setOf(SellerPermission.SUSPEND_SALE), areas)
-                            users.audit(session.user.id, "SELLER_CREATED", name)
+                            val id = if (producer) {
+                                users.createProducer(name, pin, if (productionAreas.size == 1) setOf(productionAreas.single().id) else emptySet())
+                                    .also { users.audit(session.user.id, "PRODUCER_CREATED", name) }
+                            } else {
+                                val areas = if (salesAreas.size == 1) setOf(salesAreas.single().id) else emptySet()
+                                users.createSeller(name, pin, setOf(SellerPermission.SUSPEND_SALE), areas)
+                                    .also { users.audit(session.user.id, "SELLER_CREATED", name) }
+                            }
                             creating = false
                             onChanged()
                             onOpen(id)
@@ -112,7 +134,8 @@ private fun UsersList(
                 val areas = users.locationIdsOf(s.id).size
                 UserRow(
                     s,
-                    subtitle = (if (s.active == 1L) "" else "Desactivado · ") + "$perms permisos · $areas áreas",
+                    subtitle = (if (s.active == 1L) "" else "Desactivado · ") +
+                        if (s.role == "PRODUCER") "Elaborador · $areas áreas" else "$perms permisos · $areas áreas",
                     onClick = { onOpen(s.id) },
                 )
             }
@@ -133,6 +156,7 @@ private fun UserRow(user: App_user, subtitle: String, onClick: (() -> Unit)?) {
             Modifier.size(44.dp).clip(CircleShape).background(
                 when {
                     user.role == "ADMIN" -> ColmadoColors.Orange
+                    active && user.role == "PRODUCER" -> com.example.colmado.ui.elaboracion.ElabGreen
                     active -> ColmadoColors.Blue
                     else -> Color(0xFFB0B8C4)
                 }
@@ -148,8 +172,9 @@ private fun UserRow(user: App_user, subtitle: String, onClick: (() -> Unit)?) {
 }
 
 @Composable
-private fun NewSellerForm(onCancel: () -> Unit, onCreate: (String, String) -> String?) {
+private fun NewSellerForm(allowProducer: Boolean, onCancel: () -> Unit, onCreate: (String, String, Boolean) -> String?) {
     var name by remember { mutableStateOf("") }
+    var producer by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -157,7 +182,11 @@ private fun NewSellerForm(onCancel: () -> Unit, onCreate: (String, String) -> St
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ColmadoColors.Background).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Nuevo vendedor", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
+        Text(if (allowProducer) "Nuevo usuario" else "Nuevo vendedor", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
+        if (allowProducer) com.example.colmado.ui.almacen.ChoiceRow("Rol") {
+            com.example.colmado.ui.almacen.Choice("Vendedor", !producer, ColmadoColors.Blue) { producer = false }
+            com.example.colmado.ui.almacen.Choice("Elaborador", producer, com.example.colmado.ui.elaboracion.ElabGreen) { producer = true }
+        }
         Field("Nombre", name, { name = it.take(40); error = null }, capitalize = true)
         Field("PIN inicial (4 a 6 cifras)", pin, { pin = it.filter(Char::isDigit).take(6); error = null }, keyboard = KeyboardType.NumberPassword, secret = true)
         Field("Repite el PIN", confirm, { confirm = it.filter(Char::isDigit).take(6); error = null }, keyboard = KeyboardType.NumberPassword, secret = true)
@@ -165,7 +194,7 @@ private fun NewSellerForm(onCancel: () -> Unit, onCreate: (String, String) -> St
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ActionButton("Cancelar", Modifier.weight(1f), color = Muted, onClick = onCancel)
             ActionButton("Crear", Modifier.weight(1f), enabled = name.isNotBlank() && pin.length >= 4) {
-                error = if (pin != confirm) "Los PIN no coinciden" else onCreate(name, pin)
+                error = if (pin != confirm) "Los PIN no coinciden" else onCreate(name, pin, producer)
             }
         }
     }
@@ -187,6 +216,7 @@ private fun SellerDetail(
     var newPin by remember(seller.id) { mutableStateOf("") }
     var notice by remember(seller.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
     val active = seller.active == 1L
+    val producer = seller.role == "PRODUCER"
 
     AdminScaffold(seller.name, onBack) {
         notice?.let { Notice(it.first, it.second) }
@@ -199,7 +229,9 @@ private fun SellerDetail(
                 onChanged()
             }
         }
-        AdminCard {
+        if (producer) AdminCard {
+            SectionTitle("Elaborador", "Produce, envía lo elaborado a venta y pide materias primas al almacén. No ve costos, precios ni fichas de costo.")
+        } else AdminCard {
             SectionTitle("Permisos en el Área de Venta", "Vender siempre puede; elige qué más puede hacer")
             SellerPermission.entries.forEach { p ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -218,8 +250,8 @@ private fun SellerDetail(
             }
         }
         AdminCard {
-            SectionTitle("Áreas de venta", "Dónde puede trabajar; si tiene varias, elige al iniciar sesión")
-            if (salesAreas.isEmpty()) Text("No hay áreas de venta. Créalas en «Áreas y almacenes».", color = Muted)
+            SectionTitle(if (producer) "Áreas de elaboración" else "Áreas de venta", "Dónde puede trabajar; si tiene varias, elige al iniciar sesión")
+            if (salesAreas.isEmpty()) Text(if (producer) "No hay áreas de elaboración. Créalas en «Áreas y almacenes»." else "No hay áreas de venta. Créalas en «Áreas y almacenes».", color = Muted)
             salesAreas.forEach { area ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
@@ -236,7 +268,7 @@ private fun SellerDetail(
             }
         }
         AdminCard {
-            SectionTitle("Restablecer PIN", "Si el vendedor olvidó su PIN, asígnale uno nuevo")
+            SectionTitle("Restablecer PIN", "Si ${if (producer) "el elaborador" else "el vendedor"} olvidó su PIN, asígnale uno nuevo")
             Field("Nuevo PIN (4 a 6 cifras)", newPin, { newPin = it.filter(Char::isDigit).take(6) }, keyboard = KeyboardType.NumberPassword, secret = true)
             ActionButton("Asignar PIN", Modifier.fillMaxWidth(), color = ColmadoColors.Blue, enabled = newPin.length >= 4) {
                 val error = users.resetPin(seller.id, newPin, adminId)
@@ -245,14 +277,15 @@ private fun SellerDetail(
             }
         }
         AdminCard {
-            SectionTitle(if (active) "Desactivar vendedor" else "Vendedor desactivado", "No puede entrar en Colmado, pero su historial se conserva")
+            val who = if (producer) "Elaborador" else "Vendedor"
+            SectionTitle(if (active) "Desactivar ${who.lowercase()}" else "$who desactivado", "No puede entrar en Colmado, pero su historial se conserva")
             ActionButton(
                 if (active) "Desactivar" else "Reactivar",
                 Modifier.fillMaxWidth(),
                 color = if (active) Danger else Success,
             ) {
                 users.setActive(seller.id, !active, adminId)
-                notice = (if (active) "Vendedor desactivado" else "Vendedor reactivado") to false
+                notice = (if (active) "$who desactivado" else "$who reactivado") to false
                 onChanged()
             }
         }

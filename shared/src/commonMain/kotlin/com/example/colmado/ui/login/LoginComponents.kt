@@ -96,12 +96,12 @@ internal fun UserAvatar(user: App_user, size: Int = 56) {
     val initials = user.name.trim().split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(
         Modifier.size(size.dp).clip(CircleShape)
-            .background(if (user.role == UserRole.ADMIN.name) ColmadoColors.Orange else ColmadoColors.Blue),
+            .background(if (user.role == UserRole.ADMIN.name) ColmadoColors.Orange else if (user.role == UserRole.PRODUCER.name) com.example.colmado.ui.elaboracion.ElabGreen else ColmadoColors.Blue),
         contentAlignment = Alignment.Center,
     ) { Text(initials.ifEmpty { "?" }, color = Color.White, fontSize = (size * 0.38f).sp, fontWeight = FontWeight.Bold) }
 }
 
-internal fun roleLabel(user: App_user) = if (user.role == UserRole.ADMIN.name) "Administrador" else "Vendedor"
+internal fun roleLabel(user: App_user) = com.example.colmado.data.roleLabel(user.role)
 
 /** Puntos que muestran cuántas cifras del PIN se han tecleado; se sacuden si el PIN es incorrecto. */
 @Composable

@@ -95,6 +95,33 @@ interface DatabaseBackups {
      * y el enlace con la tienda, y reinicia la app. La licencia de este móvil se conserva.
      */
     fun resetAll(): Result<Unit>
+
+    /**
+     * Copias automáticas que Colmado guardó en este equipo antes de reiniciar o de restaurar (la
+     * más reciente primero). Sirven para deshacer un reinicio hecho por error.
+     */
+    fun safetyCopies(): List<SafetyCopy> = emptyList()
+
+    /** Prepara una copia automática para restaurarla con [restorePicked]. */
+    fun pickSafetyCopy(copy: SafetyCopy): Result<BackupSummary> = Result.failure(UnsupportedOperationException("No disponible"))
+}
+
+/** Copia automática guardada en el equipo: [reason] dice cuándo se hizo («Antes de reiniciar la app»…). */
+data class SafetyCopy(val fileName: String, val savedAt: Long, val reason: String) {
+    companion object {
+        /** «antes-de-reiniciar-1765300000000.db» → copia con su fecha y su motivo. */
+        fun parse(fileName: String, fallbackTime: Long): SafetyCopy? {
+            if (!fileName.endsWith(".db")) return null
+            val base = fileName.removeSuffix(".db")
+            val time = base.substringAfterLast("-").toLongOrNull() ?: fallbackTime
+            val reason = when {
+                base.startsWith("antes-de-reiniciar") -> "Antes de reiniciar la app"
+                base.startsWith("antes-de-restaurar") -> "Antes de restaurar una copia"
+                else -> "Copia automática"
+            }
+            return SafetyCopy(fileName, time, reason)
+        }
+    }
 }
 
 @Composable

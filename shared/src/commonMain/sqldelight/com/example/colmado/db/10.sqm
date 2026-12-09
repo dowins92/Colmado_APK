@@ -1,0 +1,174 @@
+-- Migración 10 → 11: Área de Elaboración (fichas de costo y producción).
+--
+-- Hay que admitir el tipo de ubicación 'PRODUCTION' y el tipo de documento 'PRODUCTION', y SQLite
+-- no cambia un CHECK: se rehacen las dos tablas con el procedimiento que indica SQLite (con las
+-- claves foráneas desactivadas mientras se migra): se crea la tabla nueva con otro nombre, se copian
+-- los datos, se borra la vieja y la nueva toma su nombre. Las demás tablas siguen apuntando a
+-- «location» y «document», sin reescribir sus referencias.
+
+-- ------------------------------------------------------------------ Ubicaciones
+DROP TRIGGER location_sync_insert;
+DROP TRIGGER location_sync_update;
+DROP INDEX location_single_central;
+DROP INDEX location_updated;
+CREATE TABLE location_v11 (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('CENTRAL', 'WAREHOUSE', 'SALES_AREA', 'PRODUCTION')), -- v11: PRODUCTION = área de elaboración
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+INSERT INTO location_v11(id, name, kind, active, created_at, updated_at, deleted_at, origin_device)
+SELECT id, name, kind, active, created_at, updated_at, deleted_at, origin_device FROM location;
+
+DROP TABLE location;
+ALTER TABLE location_v11 RENAME TO location;
+
+CREATE UNIQUE INDEX location_single_central ON location(kind) WHERE kind = 'CENTRAL' AND deleted_at IS NULL;
+CREATE INDEX location_updated ON location(updated_at);
+
+-- ------------------------------------------------------------------ Documentos
+DROP TRIGGER document_sync_insert;
+DROP TRIGGER document_sync_update;
+DROP INDEX document_number;
+DROP INDEX document_date;
+DROP INDEX document_updated;
+CREATE TABLE document_v11 (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT NOT NULL CHECK (type IN (
+        'SALE', 'SALE_RETURN',                 -- Ventas
+        'PURCHASE', 'RECEIPT',                 -- Entradas: compra a proveedor, recepción
+        'ISSUE', 'INTERNAL_USE', 'SHRINKAGE',  -- Salidas: a área de venta, consumo interno, mermas
+        'SUPPLIER_RETURN',
+        'TRANSFER',                            -- Transferencias entre ubicaciones
+        'ADJUSTMENT', 'PHYSICAL_COUNT',        -- Ajustes y conteo físico
+        'PRODUCTION'                           -- v11: producción en un área de elaboración
+    )),
+    number INTEGER NOT NULL,                   -- consecutivo por tipo y dispositivo
+    status TEXT NOT NULL CHECK (status IN ('DRAFT', 'CONFIRMED', 'CANCELLED')),
+    location_from_id TEXT REFERENCES location(id),
+    location_to_id TEXT REFERENCES location(id),
+    party_id TEXT REFERENCES party(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    cash_session_id TEXT REFERENCES cash_session(id),
+    related_document_id TEXT REFERENCES document(id), -- p. ej. la venta de una devolución
+    reason TEXT,
+    notes TEXT,
+    subtotal_cents INTEGER NOT NULL DEFAULT 0,
+    discount_cents INTEGER NOT NULL DEFAULT 0,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    confirmed_at INTEGER,
+    cancelled_at INTEGER,
+    cancelled_by TEXT REFERENCES app_user(id),
+    cancel_reason TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL,
+    -- v2: recargo total cobrado al cliente (p. ej. por pagar con transferencia); ya incluido en total_cents
+    surcharge_cents INTEGER NOT NULL DEFAULT 0,
+    -- v4: motivo de ajuste elegido del nomenclador (el texto libre sigue en reason)
+    reason_id TEXT REFERENCES adjustment_reason(id),
+    -- v6: orden de compra que recibe esta entrada
+    purchase_order_id TEXT REFERENCES purchase_order(id)
+);
+
+INSERT INTO document_v11(id, type, number, status, location_from_id, location_to_id, party_id, user_id, cash_session_id,
+                     related_document_id, reason, notes, subtotal_cents, discount_cents, total_cents, confirmed_at,
+                     cancelled_at, cancelled_by, cancel_reason, created_at, updated_at, deleted_at, origin_device,
+                     surcharge_cents, reason_id, purchase_order_id)
+SELECT id, type, number, status, location_from_id, location_to_id, party_id, user_id, cash_session_id,
+       related_document_id, reason, notes, subtotal_cents, discount_cents, total_cents, confirmed_at,
+       cancelled_at, cancelled_by, cancel_reason, created_at, updated_at, deleted_at, origin_device,
+       surcharge_cents, reason_id, purchase_order_id
+FROM document;
+
+DROP TABLE document;
+ALTER TABLE document_v11 RENAME TO document;
+
+CREATE UNIQUE INDEX document_number ON document(type, origin_device, number);
+CREATE INDEX document_date ON document(type, created_at);
+CREATE INDEX document_updated ON document(updated_at);
+
+-- Sincronización de las dos tablas rehechas (los mismos disparadores de antes)
+CREATE TRIGGER location_sync_insert AFTER INSERT ON location
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('location', new.id);
+END;
+
+CREATE TRIGGER location_sync_update AFTER UPDATE ON location
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('location', new.id);
+END;
+
+CREATE TRIGGER document_sync_insert AFTER INSERT ON document
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('document', new.id);
+END;
+
+CREATE TRIGGER document_sync_update AFTER UPDATE ON document
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('document', new.id);
+END;
+
+-- ------------------------------------------------------------------ Producción
+-- Cantidad que pedía la ficha de costo (las líneas de producción guardan lo consumido de verdad)
+ALTER TABLE document_line ADD COLUMN planned_qty_milli INTEGER;
+
+-- Fichas de costo: qué lleva un producto elaborado y cuánto cuesta hacerlo
+CREATE TABLE recipe (
+    id TEXT NOT NULL PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES product(id),   -- el producto elaborado
+    yield_milli INTEGER NOT NULL CHECK (yield_milli > 0), -- cuánto sale de un lote (p. ej. 10 pizzas)
+    labor_cents INTEGER NOT NULL DEFAULT 0,             -- gastos por lote: mano de obra
+    energy_cents INTEGER NOT NULL DEFAULT 0,            -- electricidad, gas, combustible
+    other_cents INTEGER NOT NULL DEFAULT 0,             -- otros gastos (envases, limpieza…)
+    margin_bp INTEGER NOT NULL DEFAULT 0,               -- margen sobre el costo (centésimas de %), da el precio sugerido
+    notes TEXT,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX recipe_product ON recipe(product_id);
+CREATE INDEX recipe_updated ON recipe(updated_at);
+
+-- Materias primas de cada ficha, por lote
+CREATE TABLE recipe_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    recipe_id TEXT NOT NULL REFERENCES recipe(id),
+    product_id TEXT NOT NULL REFERENCES product(id),
+    qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+    deleted_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX recipe_line_recipe ON recipe_line(recipe_id);
+CREATE INDEX recipe_line_updated ON recipe_line(updated_at);
+
+CREATE TRIGGER recipe_sync_insert AFTER INSERT ON recipe
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe', new.id);
+END;
+
+CREATE TRIGGER recipe_sync_update AFTER UPDATE ON recipe
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe', new.id);
+END;
+
+CREATE TRIGGER recipe_line_sync_insert AFTER INSERT ON recipe_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe_line', new.id);
+END;
+
+CREATE TRIGGER recipe_line_sync_update AFTER UPDATE ON recipe_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('recipe_line', new.id);
+END;

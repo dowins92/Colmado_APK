@@ -1,0 +1,97 @@
+-- Migración 11 → 12: rol elaborador y pedidos de materias primas.
+--
+-- El usuario admite el rol 'PRODUCER' (elaborador). SQLite no cambia un CHECK: se rehace la tabla
+-- como en la migración 10 (tabla nueva con otro nombre, copia, borrado de la vieja y cambio de
+-- nombre, con las claves foráneas desactivadas mientras se migra).
+
+-- ------------------------------------------------------------------ Usuarios
+DROP TRIGGER app_user_sync_insert;
+DROP TRIGGER app_user_sync_update;
+DROP INDEX app_user_single_admin;
+DROP INDEX app_user_updated;
+CREATE TABLE app_user_v12 (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('ADMIN', 'SELLER', 'PRODUCER')), -- v12: PRODUCER = elaborador
+    pin_hash TEXT NOT NULL,
+    pin_salt TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    origin_device TEXT NOT NULL
+);
+
+INSERT INTO app_user_v12(id, name, role, pin_hash, pin_salt, active, created_at, updated_at, deleted_at, origin_device)
+SELECT id, name, role, pin_hash, pin_salt, active, created_at, updated_at, deleted_at, origin_device FROM app_user;
+
+DROP TABLE app_user;
+ALTER TABLE app_user_v12 RENAME TO app_user;
+
+CREATE UNIQUE INDEX app_user_single_admin ON app_user(role) WHERE role = 'ADMIN' AND deleted_at IS NULL;
+CREATE INDEX app_user_updated ON app_user(updated_at);
+
+CREATE TRIGGER app_user_sync_insert AFTER INSERT ON app_user
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', new.id);
+END;
+
+CREATE TRIGGER app_user_sync_update AFTER UPDATE ON app_user
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('app_user', new.id);
+END;
+
+-- ------------------------------------------------------------------ Pedidos de materias primas
+CREATE TABLE supply_request (
+    id TEXT NOT NULL PRIMARY KEY,
+    number INTEGER NOT NULL,                      -- consecutivo por dispositivo (PED-01-0001)
+    location_id TEXT NOT NULL REFERENCES location(id), -- área de elaboración que pide
+    status TEXT NOT NULL CHECK (status IN ('PENDING', 'SERVED', 'REJECTED', 'CANCELLED')),
+    notes TEXT,
+    user_id TEXT NOT NULL REFERENCES app_user(id),  -- quién pidió
+    answered_by TEXT REFERENCES app_user(id),       -- quién lo atendió, rechazó o canceló
+    answered_at INTEGER,
+    answer TEXT,                                    -- motivo del rechazo o de la cancelación
+    document_id TEXT REFERENCES document(id),       -- la salida con la que se atendió
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX supply_request_number ON supply_request(origin_device, number);
+CREATE INDEX supply_request_status ON supply_request(status);
+CREATE INDEX supply_request_updated ON supply_request(updated_at);
+
+CREATE TABLE supply_request_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    request_id TEXT NOT NULL REFERENCES supply_request(id),
+    line_no INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES product(id),
+    qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX supply_request_line_request ON supply_request_line(request_id);
+CREATE INDEX supply_request_line_updated ON supply_request_line(updated_at);
+
+CREATE TRIGGER supply_request_sync_insert AFTER INSERT ON supply_request
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request', new.id);
+END;
+
+CREATE TRIGGER supply_request_sync_update AFTER UPDATE ON supply_request
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request', new.id);
+END;
+
+CREATE TRIGGER supply_request_line_sync_insert AFTER INSERT ON supply_request_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request_line', new.id);
+END;
+
+CREATE TRIGGER supply_request_line_sync_update AFTER UPDATE ON supply_request_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request_line', new.id);
+END;

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
@@ -226,19 +227,27 @@ fun LocationsScreen(session: Session, locations: LocationService, onBack: () -> 
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var newName by remember { mutableStateOf("") }
     var newKind by remember { mutableStateOf("SALES_AREA") }
+    var toRemove by remember { mutableStateOf<com.example.colmado.db.Location?>(null) }
     AdminScaffold("Áreas y almacenes", onBack) {
         notice?.let { Notice(it.first, it.second) }
         AdminCard {
             SectionTitle("Ubicaciones", "Cada una tiene sus propias existencias")
-            all.forEach { loc -> LocationRow(loc.id, loc.name, kindLabel(loc.kind)) { name ->
-                val e = locations.rename(loc.id, name, session.user.id)
-                notice = (e ?: "Nombre guardado") to (e != null); version++
-            } }
+            all.forEach { loc ->
+                LocationRow(
+                    loc.id, loc.name, kindLabel(loc.kind),
+                    onRemove = if (loc.kind == "CENTRAL") null else ({ toRemove = loc; notice = null }),
+                ) { name ->
+                    val e = locations.rename(loc.id, name, session.user.id)
+                    notice = (e ?: "Nombre guardado") to (e != null); version++
+                }
+            }
         }
         AdminCard {
             SectionTitle("Añadir ubicación")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("SALES_AREA" to "Área de venta", "WAREHOUSE" to "Almacén").forEach { (kind, label) ->
+                // El área de elaboración solo si la licencia incluye el módulo Elaboración
+                val withProduction = com.example.colmado.licensing.LocalLicenseAccess.current.license?.modules?.contains(com.example.colmado.licensing.LicenseModule.Elaboracion) == true
+                (listOf("SALES_AREA" to "Área de venta", "WAREHOUSE" to "Almacén") + if (withProduction) listOf("PRODUCTION" to "Elaboración") else emptyList()).forEach { (kind, label) ->
                     ActionButton(label, Modifier.weight(1f), color = if (newKind == kind) ColmadoColors.Blue else Muted) { newKind = kind }
                 }
             }
@@ -250,16 +259,36 @@ fun LocationsScreen(session: Session, locations: LocationService, onBack: () -> 
             }
         }
     }
+    toRemove?.let { loc ->
+        RemoveLocationDialog(loc.name, onDismiss = { toRemove = null }) {
+            val e = locations.remove(loc.id, session.user.id)
+            notice = (e ?: "«${loc.name}» eliminada") to (e != null)
+            toRemove = null; version++
+        }
+    }
+}
+
+/** Confirmación para eliminar un área o almacén. */
+@Composable
+private fun RemoveLocationDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = androidx.compose.ui.graphics.Color.White,
+        title = { Text("¿Eliminar «$name»?", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
+        text = { Text("Solo se puede si está vacía y sin nada pendiente. Su historial (ventas, cierres, movimientos) se conserva, y los usuarios que trabajaban en ella dejan de tenerla asignada.", color = Muted) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfirm) { Text("Eliminar", color = Danger, fontWeight = FontWeight.Bold) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 private fun kindLabel(kind: String) = when (kind) {
     "CENTRAL" -> "Almacén central"
     "WAREHOUSE" -> "Almacén"
+    "PRODUCTION" -> "Área de elaboración"
     else -> "Área de venta"
 }
 
 @Composable
-private fun LocationRow(id: String, name: String, kind: String, onRename: (String) -> Unit) {
+private fun LocationRow(id: String, name: String, kind: String, onRemove: (() -> Unit)? = null, onRename: (String) -> Unit) {
     var editing by remember(id) { mutableStateOf(false) }
     var value by remember(id, name) { mutableStateOf(name) }
     Column(
@@ -272,6 +301,10 @@ private fun LocationRow(id: String, name: String, kind: String, onRename: (Strin
                 Text(kind, color = Muted, fontSize = 12.sp)
             }
             TextLink(if (editing) "Cancelar" else "Renombrar") { editing = !editing; value = name }
+            if (onRemove != null && !editing) {
+                Spacer(Modifier.width(14.dp))
+                TextLink("Eliminar", Danger, onRemove)
+            }
         }
         if (editing) {
             Field("Nuevo nombre", value, { value = it.take(40) }, capitalize = true)

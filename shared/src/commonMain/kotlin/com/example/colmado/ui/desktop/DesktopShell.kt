@@ -84,6 +84,8 @@ fun DesktopShell(
     content: @Composable () -> Unit,
 ) {
     var collapsed by rememberSaveable { mutableStateOf(false) }
+    // Módulos recogidos en el menú (se pliegan tocando su título)
+    var folded by rememberSaveable { mutableStateOf(listOf<String>()) }
     val width by animateDpAsState(if (collapsed) 76.dp else 256.dp)
     Row(Modifier.fillMaxSize().background(ColmadoColors.Background)) {
         // ---------------------------------------------------------------- Menú lateral
@@ -104,18 +106,33 @@ fun DesktopShell(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
                 NavRow(DesktopNavItem("inicio", "Inicio", DIcon.Dashboard, onClick = onHome), activeKey == "inicio", collapsed)
                 sections.forEach { section ->
+                    val isFolded = !collapsed && section.title in folded
                     if (collapsed) {
                         Box(Modifier.padding(horizontal = 22.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(Line))
                     } else {
-                        Row(Modifier.padding(start = 22.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 10.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { folded = if (isFolded) folded - section.title else folded + section.title }
+                                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Box(Modifier.size(5.dp).clip(CircleShape).background(SectionBlue))
                             Text(
                                 section.title.uppercase(), color = SectionBlue, fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, modifier = Modifier.padding(start = 6.dp),
+                                fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, modifier = Modifier.padding(start = 6.dp).weight(1f),
+                            )
+                            if (isFolded) Text("${section.items.size}", color = SectionBlue.copy(alpha = 0.8f), fontSize = 11.sp, modifier = Modifier.padding(end = 6.dp))
+                            DesktopIcon(
+                                if (isFolded) DIcon.ChevronRight else DIcon.ChevronDown, SectionBlue,
+                                Modifier.size(14.dp),
                             )
                         }
                     }
-                    section.items.forEach { item -> NavRow(item, item.key == activeKey, collapsed) }
+                    // Recogido: solo queda a la vista la pantalla abierta (si es de este módulo)
+                    androidx.compose.animation.AnimatedVisibility(!isFolded) {
+                        Column { section.items.forEach { item -> NavRow(item, item.key == activeKey, collapsed) } }
+                    }
+                    if (isFolded) section.items.firstOrNull { it.key == activeKey }?.let { NavRow(it, true, collapsed) }
                 }
             }
             Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(Line))

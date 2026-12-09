@@ -127,7 +127,8 @@ class OperationsService(
         is PostResult.Invalid -> OperationResult.Failed(r.reason)
     }
 
-    private fun newCost(line: OperationLine): Long {
+    /** Costo nuevo del producto al entrar [line] (promedio o último costo, según la configuración). */
+    internal fun newCost(line: OperationLine): Long {
         val product = db.catalogQueries.selectProductById(line.productId).executeAsOne()
         return when (warehouse.costingMethod()) {
             CostingMethod.LAST -> line.unitCostCents

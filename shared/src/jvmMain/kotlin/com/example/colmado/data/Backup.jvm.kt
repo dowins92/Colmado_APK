@@ -75,6 +75,20 @@ object DesktopBackups : DatabaseBackups {
         restartApp()
     }
 
+    private val safetyDir get() = File(home, "respaldos-automaticos")
+
+    override fun safetyCopies(): List<SafetyCopy> =
+        safetyDir.listFiles()?.mapNotNull { SafetyCopy.parse(it.name, it.lastModified()) }?.sortedByDescending { it.savedAt } ?: emptyList()
+
+    override fun pickSafetyCopy(copy: SafetyCopy): Result<BackupSummary> = runCatching {
+        val file = File(safetyDir, copy.fileName)
+        if (!file.exists()) error("Esa copia ya no está en el equipo")
+        val temp = File(home, "a-restaurar.db")
+        file.copyTo(temp, overwrite = true)
+        pending = temp
+        inspect(temp).getOrThrow()
+    }
+
     private fun saveSafetyCopy(prefix: String) {
         val dir = File(home, "respaldos-automaticos").apply { mkdirs() }
         copyLiveDatabase(File(dir, "$prefix-${nowMillis()}.db"))

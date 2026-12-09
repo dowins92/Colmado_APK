@@ -1,0 +1,90 @@
+-- Fichas de costo del Área de Elaboración (v11): qué lleva un producto elaborado, cuánto sale de
+-- un lote y los gastos de elaborarlo; con el margen se obtiene el precio sugerido.
+CREATE TABLE recipe (
+    id TEXT NOT NULL PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES product(id),   -- el producto elaborado
+    yield_milli INTEGER NOT NULL CHECK (yield_milli > 0), -- cuánto sale de un lote (p. ej. 10 pizzas)
+    labor_cents INTEGER NOT NULL DEFAULT 0,             -- gastos por lote: mano de obra
+    energy_cents INTEGER NOT NULL DEFAULT 0,            -- electricidad, gas, combustible
+    other_cents INTEGER NOT NULL DEFAULT 0,             -- otros gastos (envases, limpieza…)
+    margin_bp INTEGER NOT NULL DEFAULT 0,               -- margen sobre el costo (centésimas de %), da el precio sugerido
+    notes TEXT,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX recipe_product ON recipe(product_id);
+CREATE INDEX recipe_updated ON recipe(updated_at);
+
+-- Materias primas de cada ficha, por lote
+CREATE TABLE recipe_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    recipe_id TEXT NOT NULL REFERENCES recipe(id),
+    product_id TEXT NOT NULL REFERENCES product(id),
+    qty_milli INTEGER NOT NULL CHECK (qty_milli > 0),
+    deleted_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX recipe_line_recipe ON recipe_line(recipe_id);
+CREATE INDEX recipe_line_updated ON recipe_line(updated_at);
+
+insertRecipe:
+INSERT INTO recipe(id, product_id, yield_milli, labor_cents, energy_cents, other_cents, margin_bp, notes, active, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?);
+
+updateRecipe:
+UPDATE recipe SET yield_milli = :yield, labor_cents = :labor, energy_cents = :energy, other_cents = :other,
+       margin_bp = :margin, notes = :notes, updated_at = :now
+WHERE id = :id;
+
+deactivateRecipe:
+UPDATE recipe SET active = 0, updated_at = :now WHERE id = :id;
+
+recipeById:
+SELECT * FROM recipe WHERE id = ?;
+
+-- Fichas vigentes con el nombre y la unidad del producto elaborado
+activeRecipes:
+SELECT recipe.*, product.name AS product_name, unit.abbreviation AS unit_abbr, product.price_cents AS price_cents,
+       product.cost_cents AS product_cost_cents
+FROM recipe
+JOIN product ON product.id = recipe.product_id
+JOIN unit ON unit.id = product.unit_id
+WHERE recipe.active = 1 AND product.deleted_at IS NULL
+ORDER BY product.name COLLATE NOCASE;
+
+recipeOfProduct:
+SELECT * FROM recipe WHERE product_id = ? AND active = 1 ORDER BY updated_at DESC LIMIT 1;
+
+insertRecipeLine:
+INSERT INTO recipe_line(id, recipe_id, product_id, qty_milli, deleted_at, created_at, updated_at, origin_device)
+VALUES (?, ?, ?, ?, NULL, ?, ?, ?);
+
+deleteRecipeLines:
+UPDATE recipe_line SET deleted_at = :now, updated_at = :now WHERE recipe_id = :recipeId AND deleted_at IS NULL;
+
+-- Materias primas vigentes de una ficha, con su costo y unidad
+recipeLines:
+SELECT recipe_line.*, product.name AS product_name, unit.abbreviation AS unit_abbr, product.cost_cents AS cost_cents
+FROM recipe_line
+JOIN product ON product.id = recipe_line.product_id
+JOIN unit ON unit.id = product.unit_id
+WHERE recipe_line.recipe_id = ? AND recipe_line.deleted_at IS NULL
+ORDER BY product.name COLLATE NOCASE;
+
+-- Producciones confirmadas de un período, con sus líneas (consumo negativo, producto positivo)
+productionLines:
+SELECT document.id AS document_id, document.created_at, document.location_to_id, document.user_id,
+       document_line.product_id, document_line.qty_milli, document_line.planned_qty_milli, document_line.unit_cost_cents,
+       product.name AS product_name, unit.abbreviation AS unit_abbr
+FROM document
+JOIN document_line ON document_line.document_id = document.id
+JOIN product ON product.id = document_line.product_id
+JOIN unit ON unit.id = product.unit_id
+WHERE document.type = 'PRODUCTION' AND document.status = 'CONFIRMED' AND document.created_at >= ? AND document.created_at < ?
+ORDER BY document.created_at DESC;

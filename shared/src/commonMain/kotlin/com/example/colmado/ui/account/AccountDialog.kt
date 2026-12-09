@@ -94,7 +94,7 @@ fun AccountDialog(session: Session, actions: AccountActions, onDismiss: () -> Un
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(session.user.name, color = ColmadoColors.NavyText, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
-                        (if (session.isAdmin) "Administrador" else "Vendedor") + (session.location?.let { " · ${it.name}" } ?: ""),
+                        com.example.colmado.data.roleLabel(session.user.role) + (session.location?.let { " · ${it.name}" } ?: ""),
                         color = Muted, fontSize = 13.sp,
                     )
                 }

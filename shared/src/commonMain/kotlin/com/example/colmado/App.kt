@@ -120,6 +120,9 @@ sealed interface Screen {
     data class Feature(val group: AlmacenGroup, val feature: AlmacenFeature) : Screen {
         override val route = "feature/${group.name}/${feature.name}"
     }
+    /** v1.1: Área de Elaboración y sus pantallas. */
+    data object Elaboracion : Screen { override val route = "elab" }
+    data class ElabFeature(val feature: com.example.colmado.ui.elaboracion.ElaboracionFeature) : Screen { override val route = "elab/${feature.name}" }
 
     companion object {
         fun fromRoute(route: String): Screen {
@@ -131,6 +134,7 @@ sealed interface Screen {
                 "admin" -> if (parts.size > 1) AdminPage(AdminSection.valueOf(parts[1])) else Admin
                 "group" -> Group(AlmacenGroup.valueOf(parts[1]))
                 "feature" -> Feature(AlmacenGroup.valueOf(parts[1]), AlmacenFeature.valueOf(parts[2]))
+                "elab" -> if (parts.size > 1) ElabFeature(com.example.colmado.ui.elaboracion.ElaboracionFeature.valueOf(parts[1])) else Elaboracion
                 else -> Welcome
             }
         }
@@ -372,8 +376,9 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
     val purchases = remember { CurrencyPurchaseService(db, currencies, deviceCode) }
     val warehouse = remember { WarehouseSettings(db, deviceCode) }
     val access = LocalLicenseAccess.current
-    // El administrador empieza en la bienvenida (elige módulo); el vendedor, directamente en Ventas
-    val root: Screen = if (session.isAdmin) Screen.Welcome else Screen.Venta
+    // El administrador empieza en la bienvenida (elige módulo); el vendedor, directamente en Ventas;
+    // el elaborador, en Elaboración
+    val root: Screen = if (session.isAdmin) Screen.Welcome else if (session.isProducer) Screen.Elaboracion else Screen.Venta
     var stack by rememberSaveable(session.user.id, stateSaver = BackStackSaver) { mutableStateOf(listOf(root)) }
     var blockedModule by remember { mutableStateOf<LicenseModule?>(null) }
     var deniedMessage by remember { mutableStateOf<String?>(null) }
@@ -386,11 +391,20 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
     /** Abre un módulo si la licencia lo incluye y el usuario tiene acceso. */
     fun openModule(module: LicenseModule, fromWelcome: Boolean) {
         if (!access.allows(module)) { blockedModule = module; return }
-        if (module == LicenseModule.Almacen && !session.isAdmin) {
-            deniedMessage = "El módulo Almacén es solo para el administrador."
+        val allowed = session.isAdmin || when (module) {
+            LicenseModule.Venta -> !session.isProducer
+            LicenseModule.Elaboracion -> session.isProducer
+            else -> false
+        }
+        if (!allowed) {
+            deniedMessage = "No tienes acceso al módulo ${module.label}."
             return
         }
-        val target = if (module == LicenseModule.Venta) Screen.Venta else Screen.Almacen
+        val target = when (module) {
+            LicenseModule.Venta -> Screen.Venta
+            LicenseModule.Almacen -> Screen.Almacen
+            LicenseModule.Elaboracion -> Screen.Elaboracion
+        }
         // Entre módulos no se apilan pantallas: "Bienvenida → módulo"
         if (fromWelcome) push(target) else stack = listOf(Screen.Welcome, target)
     }
@@ -403,7 +417,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
 
     val screenContent: @Composable () -> Unit = {
     // PC: el inicio es el resumen del día (los módulos ya están en el menú lateral)
-    if (LocalDesktopShell.current && (stack.last() == Screen.Welcome || stack.last() == Screen.Venta)) {
+    if (LocalDesktopShell.current && !session.isProducer && (stack.last() == Screen.Welcome || stack.last() == Screen.Venta)) {
         val almacen = session.isAdmin && access.allows(LicenseModule.Almacen)
         fun venta(f: VentasFeature): () -> Unit = { stack = listOf(root, Screen.VentaFeature(f)) }
         fun alm(g: AlmacenGroup, f: AlmacenFeature): (() -> Unit)? = if (almacen) ({ stack = listOf(root, Screen.Feature(g, f)) }) else null
@@ -423,13 +437,19 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         )
     } else
     when (val screen = stack.last()) {
-        Screen.Welcome -> WelcomeScreen(showAdmin = session.isAdmin, onModuleSelected = {
-            if (it == Module.Administracion) {
-                if (session.isAdmin) push(Screen.Admin) else deniedMessage = "Administración es solo para el administrador."
-                return@WelcomeScreen
-            }
-            openModule(if (it == Module.Venta) LicenseModule.Venta else LicenseModule.Almacen, fromWelcome = true)
-        })
+        Screen.Welcome -> WelcomeScreen(
+            showAdmin = session.isAdmin,
+            // Elaboración se ve si la licencia la incluye (es un módulo que se vende aparte)
+            showElaboracion = session.isAdmin && access.license?.modules?.contains(LicenseModule.Elaboracion) == true,
+            onModuleSelected = {
+                when (it) {
+                    Module.Administracion -> if (session.isAdmin) push(Screen.Admin) else deniedMessage = "Administración es solo para el administrador."
+                    Module.Venta -> openModule(LicenseModule.Venta, fromWelcome = true)
+                    Module.Almacen -> openModule(LicenseModule.Almacen, fromWelcome = true)
+                    Module.Elaboracion -> openModule(LicenseModule.Elaboracion, fromWelcome = true)
+                }
+            },
+        )
         Screen.Venta -> VentasHomeScreen(
             userName = session.firstName,
             showAlmacen = session.isAdmin,
@@ -439,7 +459,10 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             onLogout = onLogout,
             shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice || !session.isAdmin }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
         )
-        is Screen.VentaFeature -> when (screen.feature) {
+        // El elaborador no entra en el Área de Venta
+        is Screen.VentaFeature -> if (session.isProducer) {
+            LaunchedEffect(Unit) { stack = listOf(root) }
+        } else when (screen.feature) {
             VentasFeature.MercanciaRecibida -> com.example.colmado.ui.ventas.ShiftGoodsScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.VentasRealizadas -> SalesScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Devoluciones -> ReturnsScreen(session, db, deviceCode, onBack = ::pop)
@@ -464,6 +487,29 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 message = "Pendiente de maquetar: ${screen.feature.title}.",
                 onBack = ::pop,
             ) { VentasIconArt(screen.feature.icon, it) }
+        }
+        // Elaboración: el administrador y el elaborador, con el módulo en la licencia
+        Screen.Elaboracion, is Screen.ElabFeature -> if (!(session.isAdmin || session.isProducer) || !access.allows(LicenseModule.Elaboracion)) {
+            if (session.isProducer) com.example.colmado.ui.modules.PlaceholderScreen(
+                title = "Elaboración", accent = com.example.colmado.ui.elaboracion.ElabGreen,
+                message = "La licencia de este negocio no incluye el módulo Elaboración. Avisa al administrador.",
+                onBack = onLogout,
+            ) { com.example.colmado.ui.elaboracion.ElaboracionIllustration(it) }
+            else LaunchedEffect(Unit) { stack = listOf(root) }
+        } else if (screen is Screen.ElabFeature) {
+            if (screen.feature.adminOnly && !session.isAdmin) LaunchedEffect(Unit) { stack = listOf(root) }
+            else com.example.colmado.ui.elaboracion.ElaboracionFeatureScreen(screen.feature, session, db, deviceCode, onBack = ::pop)
+        } else {
+            com.example.colmado.ui.elaboracion.ElaboracionHome(
+                session, db, deviceCode,
+                onOpen = { push(Screen.ElabFeature(it)) },
+                onGoToSalidas = if (session.isAdmin && access.allows(LicenseModule.Almacen)) ({ push(Screen.Feature(AlmacenGroup.Operaciones, AlmacenFeature.Salidas)) }) else null,
+                onBack = ::pop,
+                asRoot = session.isProducer,
+                onAbout = { push(Screen.About) },
+                onLogout = onLogout,
+                shopLink = rememberShopGuest()?.takeIf { session.isProducer }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
+            )
         }
         // Almacén y sus pantallas: solo el administrador (doble comprobación por si se restaura la pila)
         Screen.Almacen, is Screen.Group, is Screen.Feature -> if (!session.isAdmin) {
@@ -510,7 +556,12 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             LaunchedEffect(Unit) { stack = listOf(root) }
         } else if (screen is Screen.AdminPage) {
             when (screen.section) {
-                AdminSection.Users -> UsersAdminScreen(session, users, remember { users.salesAreasOf(session.user) }, onBack = ::pop)
+                AdminSection.Users -> UsersAdminScreen(
+                    session, users, remember { users.salesAreasOf(session.user) }, onBack = ::pop,
+                    // Elaboradores: solo si la licencia incluye Elaboración
+                    productionAreas = remember { if (access.license?.modules?.contains(LicenseModule.Elaboracion) == true) locations.all().filter { it.kind == "PRODUCTION" && it.active == 1L } else emptyList() },
+                    producersEnabled = access.license?.modules?.contains(LicenseModule.Elaboracion) == true,
+                )
                 AdminSection.Sync -> {
                     val shopGuest = rememberShopGuest()
                     SyncDevicesScreen(
@@ -545,7 +596,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         val current = stack.last()
         fun go(target: Screen) { stack = listOf(root, target) }
         val sections = buildList {
-            if (access.allows(LicenseModule.Venta)) add(
+            if (access.allows(LicenseModule.Venta) && !session.isProducer) add(
                 com.example.colmado.ui.desktop.DesktopNavSection("Área de Venta",
                     VentasFeature.entries.map { f ->
                         com.example.colmado.ui.desktop.DesktopNavItem(
@@ -563,6 +614,13 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                         }
                     })
             )
+            if ((session.isAdmin || session.isProducer) && access.license?.modules?.contains(LicenseModule.Elaboracion) == true) add(
+                com.example.colmado.ui.desktop.DesktopNavSection("Elaboración",
+                    listOf(com.example.colmado.ui.desktop.DesktopNavItem("elab", "Inicio de elaboración", com.example.colmado.ui.desktop.DIcon.Store) { go(Screen.Elaboracion) }) +
+                        com.example.colmado.ui.elaboracion.ElaboracionFeature.entries.filter { session.isAdmin || !it.adminOnly }.map { f ->
+                            com.example.colmado.ui.desktop.DesktopNavItem("elab/${f.name}", f.title, f.icon, highlight = f == com.example.colmado.ui.elaboracion.ElaboracionFeature.Producir) { go(Screen.ElabFeature(f)) }
+                        })
+            )
             if (session.isAdmin) add(
                 com.example.colmado.ui.desktop.DesktopNavSection("Administración",
                     AdminSection.entries.map { s ->
@@ -575,6 +633,8 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             is Screen.Feature -> "alm/${current.feature.name}" to current.feature.title
             is Screen.Group -> null to current.group.title
             is Screen.AdminPage -> "admin/${current.section.name}" to current.section.title
+            Screen.Elaboracion -> "elab" to (if (session.isProducer) "Inicio" else "Elaboración")
+            is Screen.ElabFeature -> "elab/${current.feature.name}" to current.feature.title
             Screen.About -> null to "Acerca de Colmado"
             else -> "inicio" to "Inicio"
         }
@@ -602,7 +662,8 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         val notices = remember(dataVersion, noticeTick, session.location?.id, stack.size) {
             com.example.colmado.ui.desktop.businessAlerts(db, deviceCode, session).map { a ->
                 com.example.colmado.ui.desktop.DesktopNotice(a.icon, a.color, a.title, a.detail) {
-                    if (a.toAlerts) go(Screen.Feature(AlmacenGroup.Analisis, AlmacenFeature.Alertas)) else go(Screen.VentaFeature(VentasFeature.CierresCaja))
+                    if (a.toRequests) go(Screen.ElabFeature(com.example.colmado.ui.elaboracion.ElaboracionFeature.Pedidos))
+                    else if (a.toAlerts) go(Screen.Feature(AlmacenGroup.Analisis, AlmacenFeature.Alertas)) else go(Screen.VentaFeature(VentasFeature.CierresCaja))
                 }
             }
         }
@@ -611,7 +672,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             activeKey = activeKey,
             sections = sections,
             userName = session.user.name,
-            userRole = if (session.isAdmin) "Administrador" else "Vendedor",
+            userRole = com.example.colmado.data.roleLabel(session.user.role),
             area = session.location,
             areas = remember(session.user.id) { users.salesAreasOf(session.user) },
             onChangeArea = LocalChangeArea.current,

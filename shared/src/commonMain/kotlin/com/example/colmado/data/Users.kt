@@ -9,7 +9,11 @@ expect object PinHasher {
     fun hash(pin: String, salt: String): String
 }
 
-enum class UserRole { ADMIN, SELLER }
+/** ADMIN: acceso a todo. SELLER: vendedor del Área de Venta. PRODUCER: elaborador (v12), produce en su área de elaboración. */
+enum class UserRole(val label: String) { ADMIN("Administrador"), SELLER("Vendedor"), PRODUCER("Elaborador") }
+
+/** Nombre del rol para mostrar («Administrador», «Vendedor», «Elaborador»). */
+fun roleLabel(role: String): String = UserRole.entries.firstOrNull { it.name == role }?.label ?: role
 
 /**
  * Acciones que el administrador puede dar a cada vendedor dentro del Área de Venta.
@@ -52,6 +56,16 @@ class UserService(
         id
     }
 
+    /**
+     * Elaborador: trabaja en una o varias áreas de elaboración (las elige al entrar, como el vendedor
+     * su área de venta). No tiene permisos del Mostrador.
+     */
+    fun createProducer(name: String, pin: String, locationIds: Set<String> = emptySet()): String = db.transactionWithResult {
+        val id = createUser(name, pin, UserRole.PRODUCER)
+        locationIds.forEach { db.usersQueries.assignLocation(id, it) }
+        id
+    }
+
     /** Devuelve el usuario si el PIN es correcto y está activo. */
     fun login(userId: String, pin: String): App_user? {
         val user = db.usersQueries.selectById(userId).executeAsOneOrNull() ?: return null
@@ -62,10 +76,15 @@ class UserService(
     /** Usuarios que aparecen en la pantalla de inicio de sesión. */
     fun loginList(): List<App_user> = db.usersQueries.selectForLogin().executeAsList()
 
-    /** Áreas de venta del usuario: el administrador puede trabajar en todas. */
-    fun salesAreasOf(user: App_user): List<com.example.colmado.db.Location> =
-        if (user.role == UserRole.ADMIN.name) db.locationsQueries.selectByKind("SALES_AREA").executeAsList()
-        else db.usersQueries.locationsOf(user.id).executeAsList().filter { it.kind == "SALES_AREA" }
+    /**
+     * Áreas en las que trabaja el usuario y que elige al entrar: las de venta para el administrador
+     * (todas) y el vendedor (las suyas); las de elaboración para el elaborador.
+     */
+    fun salesAreasOf(user: App_user): List<com.example.colmado.db.Location> = when (user.role) {
+        UserRole.ADMIN.name -> db.locationsQueries.selectByKind("SALES_AREA").executeAsList()
+        UserRole.PRODUCER.name -> db.usersQueries.locationsOf(user.id).executeAsList().filter { it.kind == "PRODUCTION" }
+        else -> db.usersQueries.locationsOf(user.id).executeAsList().filter { it.kind == "SALES_AREA" }
+    }
 
     /** Deja constancia en la auditoría (inicios y cierres de sesión, etc.). */
     fun audit(userId: String?, action: String, details: String? = null) {
@@ -74,6 +93,7 @@ class UserService(
 
     // ---- Gestión de vendedores (solo el administrador) ----
 
+    /** Vendedores y elaboradores (todos menos el administrador). */
     fun sellers(): List<App_user> = db.usersQueries.selectSellers().executeAsList()
 
     fun admins(): List<App_user> = db.usersQueries.selectAdmin().executeAsList()
@@ -151,6 +171,7 @@ class UserService(
 
     fun permissionsOf(user: App_user): Set<SellerPermission> =
         if (user.role == UserRole.ADMIN.name) SellerPermission.entries.toSet()
+        else if (user.role == UserRole.PRODUCER.name) emptySet()
         else db.usersQueries.permissionsOf(user.id).executeAsList()
             .mapNotNull { p -> SellerPermission.entries.firstOrNull { it.name == p } }.toSet()
 

@@ -10,11 +10,17 @@ import java.util.Properties
 
 /** Escritorio: %USERPROFILE%\.colmado\colmado.db; con [url] = "jdbc:sqlite:" se usa una base en memoria (tests). */
 actual class DatabaseDriverFactory(private val url: String = defaultUrl()) {
-    actual fun create(): SqlDriver = JdbcSqliteDriver(
-        url = url,
-        properties = Properties().apply { put("foreign_keys", "true") },
-        schema = ColmadoDatabase.Schema,
-    )
+    actual fun create(): SqlDriver {
+        // Primero se migra con las claves foráneas desactivadas (como en Android, donde se activan
+        // en onOpen): algunas migraciones rehacen tablas a las que apuntan otras, y SQLite exige
+        // hacerlo así. Después se abre la base normal, ya al día y con las claves activas.
+        if (url != IN_MEMORY) JdbcSqliteDriver(url = url, properties = Properties(), schema = ColmadoDatabase.Schema).close()
+        return JdbcSqliteDriver(
+            url = url,
+            properties = Properties().apply { put("foreign_keys", "true") },
+            schema = ColmadoDatabase.Schema,
+        )
+    }
 
     companion object {
         const val IN_MEMORY = JdbcSqliteDriver.IN_MEMORY

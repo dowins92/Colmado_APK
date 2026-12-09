@@ -3,7 +3,7 @@
 CREATE TABLE location (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('CENTRAL', 'WAREHOUSE', 'SALES_AREA')),
+    kind TEXT NOT NULL CHECK (kind IN ('CENTRAL', 'WAREHOUSE', 'SALES_AREA', 'PRODUCTION')), -- v11: PRODUCTION = área de elaboración
     active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -33,3 +33,17 @@ UPDATE location SET name = ?, updated_at = ? WHERE id = ?;
 
 softDelete:
 UPDATE location SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+-- Para eliminar una ubicación: no debe quedar mercancía ni movimientos pendientes en ella
+stockLeftAt:
+SELECT COUNT(*) FROM stock WHERE location_id = ? AND qty_milli <> 0;
+
+pendingDocumentsAt:
+SELECT COUNT(*) FROM document WHERE status = 'DRAFT' AND deleted_at IS NULL AND (location_from_id = :id OR location_to_id = :id);
+
+pendingRequestsAt:
+SELECT COUNT(*) FROM supply_request WHERE status = 'PENDING' AND location_id = ?;
+
+-- Usuarios que trabajaban en la ubicación (se les quita al eliminarla)
+usersAt:
+SELECT user_id FROM user_location WHERE location_id = ?;

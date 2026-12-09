@@ -59,10 +59,12 @@ import com.example.colmado.ui.theme.ColmadoColors
 private val Line = Color(0xFFE3EAF5)
 private const val PAGE = 10
 
-private enum class UserFilter(val label: String) { Todos("Todos"), Activos("Activos"), Inactivos("Inactivos"), Admin("Administrador"), Vendedores("Vendedores") }
+private enum class UserFilter(val label: String) { Todos("Todos"), Activos("Activos"), Inactivos("Inactivos"), Admin("Administrador"), Vendedores("Vendedores"), Elaboradores("Elaboradores") }
 
 /** Fila de la tabla: el usuario con sus datos ya calculados. */
-private data class UserRowData(val user: App_user, val isAdmin: Boolean, val active: Boolean, val areas: String, val permissions: Int, val lastLogin: Long?)
+private data class UserRowData(val user: App_user, val isAdmin: Boolean, val active: Boolean, val areas: String, val permissions: Int, val lastLogin: Long?) {
+    val isProducer: Boolean get() = user.role == "PRODUCER"
+}
 
 /**
  * Usuarios en el PC: indicadores, buscador, filtros y la tabla como protagonista. Los permisos y
@@ -73,12 +75,14 @@ internal fun DesktopUsersList(
     session: Session,
     users: UserService,
     salesAreas: List<Location>,
+    productionAreas: List<Location>,
+    producersEnabled: Boolean,
     version: Int,
     onOpen: (String) -> Unit,
     onChanged: () -> Unit,
     onOpenOwnAccount: () -> Unit,
 ) {
-    val areaNames = remember(salesAreas) { salesAreas.associate { it.id to it.name } }
+    val areaNames = remember(salesAreas, productionAreas) { (salesAreas + productionAreas).associate { it.id to it.name } }
     val rows = remember(version) {
         users.admins().map { UserRowData(it, true, true, "Todas", SellerPermission.entries.size, users.lastLogin(it.id)) } +
             users.sellers().map { s ->
@@ -103,7 +107,8 @@ internal fun DesktopUsersList(
                 UserFilter.Activos -> r.active
                 UserFilter.Inactivos -> !r.active
                 UserFilter.Admin -> r.isAdmin
-                UserFilter.Vendedores -> !r.isAdmin
+                UserFilter.Vendedores -> !r.isAdmin && !r.isProducer
+                UserFilter.Elaboradores -> r.isProducer
             }
     }
     val pages = ((shown.size + PAGE - 1) / PAGE).coerceAtLeast(1)
@@ -145,7 +150,7 @@ internal fun DesktopUsersList(
                         BasicTextField(query, { query = it.take(40); page = 0 }, singleLine = true, textStyle = TextStyle(color = ColmadoColors.NavyText, fontSize = 14.sp), modifier = Modifier.fillMaxWidth())
                     }
                 }
-                UserFilter.entries.forEach { f ->
+                UserFilter.entries.filter { it != UserFilter.Elaboradores || producersEnabled || rows.any { r -> r.isProducer } }.forEach { f ->
                     val on = f == filter
                     Text(
                         f.label, color = if (on) Color.White else ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
@@ -165,15 +170,15 @@ internal fun DesktopUsersList(
                     Row(Modifier.weight(2.4f), verticalAlignment = Alignment.CenterVertically) {
                         val initials = r.user.name.trim().split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape).background(if (r.isAdmin) ColmadoColors.Orange else if (r.active) ColmadoColors.Blue else Color(0xFFB0B8C4)),
+                            Modifier.size(38.dp).clip(CircleShape).background(if (r.isAdmin) ColmadoColors.Orange else if (!r.active) Color(0xFFB0B8C4) else if (r.isProducer) com.example.colmado.ui.elaboracion.ElabGreen else ColmadoColors.Blue),
                             contentAlignment = Alignment.Center,
                         ) { Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(r.user.name, color = ColmadoColors.NavyText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (r.isAdmin) "Acceso a todo · entra con PIN" else "${r.permissions} permisos · entra con PIN", color = Muted, fontSize = 12.sp)
+                            Text(if (r.isAdmin) "Acceso a todo · entra con PIN" else if (r.isProducer) "Elaboración · entra con PIN" else "${r.permissions} permisos · entra con PIN", color = Muted, fontSize = 12.sp)
                         }
                     }
-                    Box(Modifier.weight(1.1f)) { Badge(if (r.isAdmin) "Administrador" else "Vendedor", if (r.isAdmin) ColmadoColors.Orange else ColmadoColors.Blue) }
+                    Box(Modifier.weight(1.1f)) { Badge(com.example.colmado.data.roleLabel(r.user.role), if (r.isAdmin) ColmadoColors.Orange else if (r.isProducer) com.example.colmado.ui.elaboracion.ElabGreen else ColmadoColors.Blue) }
                     Text(r.areas, color = ColmadoColors.NavyText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.6f).padding(end = 8.dp))
                     Box(Modifier.weight(0.9f)) { Badge(if (r.active) "Activo" else "Inactivo", if (r.active) Success else Muted) }
                     Text(r.lastLogin?.let { formatDateTime(it) } ?: "Nunca", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1.3f))
@@ -202,16 +207,17 @@ internal fun DesktopUsersList(
             }
         }
         Text(
-            "Colmado tiene un único administrador, con acceso a todo. Los vendedores trabajan en el Área de Venta con los permisos que les des en su ficha.",
+            "Colmado tiene un único administrador, con acceso a todo. Los vendedores trabajan en el Área de Venta con los permisos que les des en su ficha" +
+                if (producersEnabled) "; los elaboradores, en su área de elaboración, sin ver costos." else ".",
             color = Muted, fontSize = 12.sp,
         )
     }
 
-    if (creating) NewUserDialog(salesAreas, onDismiss = { creating = false }) { name, pin, areaIds, active ->
+    if (creating) NewUserDialog(salesAreas, productionAreas, producersEnabled, onDismiss = { creating = false }) { name, pin, areaIds, active, producer ->
         try {
-            val id = users.createSeller(name, pin, setOf(SellerPermission.SUSPEND_SALE), areaIds)
+            val id = if (producer) users.createProducer(name, pin, areaIds) else users.createSeller(name, pin, setOf(SellerPermission.SUSPEND_SALE), areaIds)
             if (!active) users.setActive(id, false, session.user.id)
-            users.audit(session.user.id, "SELLER_CREATED", name)
+            users.audit(session.user.id, if (producer) "PRODUCER_CREATED" else "SELLER_CREATED", name)
             creating = false
             notice = "Usuario «${name.trim()}» creado" to false
             onChanged()
@@ -223,11 +229,14 @@ internal fun DesktopUsersList(
 }
 
 @Composable
-private fun NewUserDialog(salesAreas: List<Location>, onDismiss: () -> Unit, onSave: (String, String, Set<String>, Boolean) -> String?) {
+private fun NewUserDialog(allSalesAreas: List<Location>, productionAreas: List<Location>, producersEnabled: Boolean, onDismiss: () -> Unit, onSave: (String, String, Set<String>, Boolean, Boolean) -> String?) {
     var name by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    var areas by remember { mutableStateOf(if (salesAreas.size == 1) setOf(salesAreas.single().id) else emptySet()) }
+    var producer by remember { mutableStateOf(false) }
+    // Vendedor: áreas de venta; elaborador: áreas de elaboración
+    val salesAreas = if (producer) productionAreas else allSalesAreas
+    var areas by remember(producer) { mutableStateOf(if (salesAreas.size == 1) setOf(salesAreas.single().id) else emptySet()) }
     var active by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss) {
@@ -239,7 +248,7 @@ private fun NewUserDialog(salesAreas: List<Location>, onDismiss: () -> Unit, onS
                 IconBadge(DIcon.User, ColmadoColors.Blue, 40.dp)
                 Column(Modifier.padding(start = 12.dp)) {
                     Text("Nuevo usuario", color = ColmadoColors.NavyText, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Un vendedor que entra con su nombre y su PIN", color = Muted, fontSize = 13.sp)
+                    Text(if (!producersEnabled) "Un vendedor que entra con su nombre y su PIN" else "Un vendedor o un elaborador que entra con su nombre y su PIN", color = Muted, fontSize = 13.sp)
                 }
             }
             Field("Nombre completo", name, { name = it.take(40); error = null }, capitalize = true)
@@ -250,13 +259,19 @@ private fun NewUserDialog(salesAreas: List<Location>, onDismiss: () -> Unit, onS
             Text("Configuración de acceso", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Rol", color = Muted, fontSize = 14.sp, modifier = Modifier.width(110.dp))
-                Badge("Vendedor", ColmadoColors.Blue)
-                Text("  · Área de Venta con permisos a elegir", color = Muted, fontSize = 12.sp)
+                if (!producersEnabled) {
+                    Badge("Vendedor", ColmadoColors.Blue)
+                } else {
+                    com.example.colmado.ui.almacen.Choice("Vendedor", !producer, ColmadoColors.Blue) { producer = false; error = null }
+                    Spacer(Modifier.width(8.dp))
+                    com.example.colmado.ui.almacen.Choice("Elaborador", producer, com.example.colmado.ui.elaboracion.ElabGreen) { producer = true; error = null }
+                }
+                Text(if (producer) "  · Elaboración, sin ver costos" else "  · Área de Venta con permisos a elegir", color = Muted, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.Top) {
                 Text("Áreas de trabajo", color = Muted, fontSize = 14.sp, modifier = Modifier.width(110.dp).padding(top = 12.dp))
                 Column(Modifier.weight(1f)) {
-                    if (salesAreas.isEmpty()) Text("No hay áreas de venta. Créalas en «Áreas y almacenes».", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                    if (salesAreas.isEmpty()) Text(if (producer) "No hay áreas de elaboración. Créalas en «Áreas y almacenes»." else "No hay áreas de venta. Créalas en «Áreas y almacenes».", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
                     salesAreas.forEach { a ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { areas = if (a.id in areas) areas - a.id else areas + a.id },
@@ -281,7 +296,7 @@ private fun NewUserDialog(salesAreas: List<Location>, onDismiss: () -> Unit, onS
                     error = when {
                         pin != confirm -> "Los PIN no coinciden"
                         areas.isEmpty() && salesAreas.isNotEmpty() -> "Elige al menos un área de trabajo"
-                        else -> onSave(name, pin, areas, active)
+                        else -> onSave(name, pin, areas, active, producer)
                     }
                 }
             }

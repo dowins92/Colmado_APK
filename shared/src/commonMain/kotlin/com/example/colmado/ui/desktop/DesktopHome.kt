@@ -67,10 +67,18 @@ class DesktopHomeActions(
 )
 
 /** Un aviso del negocio (alertas de almacén, caja cerrada…), para el Inicio y la campana. */
-data class BusinessAlert(val icon: DIcon, val color: Color, val title: String, val detail: String, val toAlerts: Boolean)
+data class BusinessAlert(val icon: DIcon, val color: Color, val title: String, val detail: String, val toAlerts: Boolean, val toRequests: Boolean = false)
 
 /** Avisos del negocio para el usuario (las alertas de almacén, solo para el administrador). */
 fun businessAlerts(db: ColmadoDatabase, deviceCode: String, session: Session): List<BusinessAlert> = buildList {
+    val requests = com.example.colmado.data.SupplyRequestService(db, deviceCode)
+    // Elaborador: sus pedidos que esperan al almacén (no tiene caja)
+    if (session.isProducer) {
+        requests.pending().filter { it.location_id == session.location?.id }.forEach { r ->
+            add(BusinessAlert(DIcon.Cart, ColmadoColors.Orange, "Pedido ${requests.number(r)} pendiente", "Enviado el ${formatDateTime(r.created_at)}", toAlerts = false, toRequests = true))
+        }
+        return@buildList
+    }
     session.location?.let { area ->
         if (CashService(db, deviceCode).openAt(area.id) == null) {
             add(BusinessAlert(DIcon.Wallet, Grey, "Caja cerrada en ${area.name}", "Ábrela para poder vender", toAlerts = false))
@@ -100,6 +108,13 @@ fun businessAlerts(db: ColmadoDatabase, deviceCode: String, session: Session): L
     }
     alerts.pendingTransfers().forEach { t ->
         add(BusinessAlert(DIcon.Transfer, ColmadoColors.Blue, "Transferencia por recibir", "Desde el ${formatDateTime(t.created_at)}", toAlerts = true))
+    }
+    // Pedidos de materias primas de las áreas de elaboración
+    if (runCatching { requests.pending() }.getOrDefault(emptyList()).isNotEmpty()) {
+        val names = db.locationsQueries.selectActive().executeAsList().associate { it.id to it.name }
+        requests.pending().forEach { r ->
+            add(BusinessAlert(DIcon.Cart, ColmadoColors.Orange, "Pedido de ${names[r.location_id] ?: "elaboración"}", "${requests.number(r)} · ${formatDateTime(r.created_at)}", toAlerts = false, toRequests = true))
+        }
     }
     alerts.pendingOrders().forEach { o ->
         add(BusinessAlert(DIcon.FileText, ColmadoColors.Blue, "Orden de compra pendiente", "Creada el ${formatDateTime(o.created_at)}", toAlerts = true))

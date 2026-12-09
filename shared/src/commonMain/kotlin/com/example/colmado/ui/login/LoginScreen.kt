@@ -283,10 +283,10 @@ private fun AreaPicker(user: App_user, areas: List<Location>, onPick: (Location)
     ) {
         BigAvatar(user, 84)
         Text("Hola, ${user.name.substringBefore(' ')}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-        Text("¿En qué área de venta trabajarás hoy?", color = SoftWhite, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+        Text("¿En qué área trabajarás hoy?", color = SoftWhite, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
         if (areas.isEmpty()) {
             Text(
-                "No tienes áreas de venta asignadas. Pide al administrador que te asigne una.",
+                "No tienes áreas asignadas. Pide al administrador que te asigne una.",
                 color = ErrorPink, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(16.dp),
             )

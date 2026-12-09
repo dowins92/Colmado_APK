@@ -102,6 +102,18 @@ private class AndroidBackups(private val context: Context) : DatabaseBackups {
         restartApp()
     }
 
+    private val safetyDir get() = File(context.filesDir, "respaldos-automaticos")
+
+    override fun safetyCopies(): List<SafetyCopy> =
+        safetyDir.listFiles()?.mapNotNull { SafetyCopy.parse(it.name, it.lastModified()) }?.sortedByDescending { it.savedAt } ?: emptyList()
+
+    override fun pickSafetyCopy(copy: SafetyCopy): Result<BackupSummary> = runCatching {
+        val file = File(safetyDir, copy.fileName)
+        if (!file.exists()) error("Esa copia ya no está en el móvil")
+        file.copyTo(pendingFile, overwrite = true)
+        inspect(pendingFile).getOrThrow()
+    }.onFailure { pendingFile.delete() }
+
     /** Copia automática de la base actual antes de cambiarla (se conservan las 3 últimas). */
     private fun saveSafetyCopy(prefix: String) {
         val safety = File(context.filesDir, "respaldos-automaticos").apply { mkdirs() }

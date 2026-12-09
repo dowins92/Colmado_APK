@@ -208,6 +208,20 @@ fun RestoreFirstRunScreen(onBack: () -> Unit) {
                     .clickable(enabled = backups.supported) { error = null; backups.pick { r -> r.fold({ picked = it }, { error = it.message }) } },
                 contentAlignment = Alignment.Center,
             ) { Text("Elegir la copia", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+            // Copias que Colmado guardó solo antes de reiniciar o restaurar: deshacen un reinicio por error
+            val automatic = remember { backups.safetyCopies() }
+            if (automatic.isNotEmpty()) {
+                Text("O recupera una copia automática de este equipo:", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                automatic.forEach { c ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+                            .clickable { error = null; backups.pickSafetyCopy(c).fold({ picked = it }, { error = it.message }) }.padding(16.dp),
+                    ) {
+                        Text(c.reason, color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Guardada el ${com.example.colmado.platform.formatDateTime(c.savedAt)}", color = Muted, fontSize = 14.sp)
+                    }
+                }
+            }
         } else {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(18.dp),

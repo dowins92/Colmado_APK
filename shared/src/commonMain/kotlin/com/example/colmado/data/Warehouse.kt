@@ -57,7 +57,7 @@ object Nomenclators {
         DocumentType.SALE to "VEN", DocumentType.SALE_RETURN to "DEV", DocumentType.PURCHASE to "COM",
         DocumentType.RECEIPT to "ENT", DocumentType.ISSUE to "SAL", DocumentType.INTERNAL_USE to "CON",
         DocumentType.SHRINKAGE to "MER", DocumentType.SUPPLIER_RETURN to "DPR", DocumentType.TRANSFER to "TRA",
-        DocumentType.ADJUSTMENT to "AJU", DocumentType.PHYSICAL_COUNT to "CFI",
+        DocumentType.ADJUSTMENT to "AJU", DocumentType.PHYSICAL_COUNT to "CFI", DocumentType.PRODUCTION to "PRO",
     )
 }
 

@@ -247,8 +247,8 @@ private fun BoxScope.AreaChooser(user: App_user, areas: List<Location>, onPick: 
     ) {
         BigAvatar(user, 110)
         Text("Hola, ${user.name.substringBefore(' ')}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-        Text("¿En qué área de venta trabajarás hoy?", color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
-        if (areas.isEmpty()) Text("No tienes áreas de venta asignadas. Pide al administrador que te asigne una.", color = Color(0xFFFFB4A8), fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text("¿En qué área trabajarás hoy?", color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+        if (areas.isEmpty()) Text("No tienes áreas asignadas. Pide al administrador que te asigne una.", color = Color(0xFFFFB4A8), fontSize = 14.sp, textAlign = TextAlign.Center)
         areas.forEach { a ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(10.dp))

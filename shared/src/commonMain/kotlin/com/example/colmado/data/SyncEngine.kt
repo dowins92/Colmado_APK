@@ -81,12 +81,16 @@ class SyncEngine(
         Spec("app_user", "id", Kind.LWW, "created_at, id"),
         Spec("party", "id", Kind.LWW, "created_at, id"),
         Spec("product", "id", Kind.LWW, "created_at, id"),
+        Spec("recipe", "id", Kind.LWW, "created_at, id"),
+        Spec("recipe_line", "id", Kind.LWW, "created_at, id"),
         Spec("purchase_order", "id", Kind.LWW, "created_at, id"),
         Spec("purchase_order_line", "id", Kind.LWW, "created_at, id"),
         Spec("exchange_rate", "id", Kind.IMMUTABLE, "created_at, id"),
         Spec("cash_session", "id", Kind.LWW, "created_at, id"),
         Spec("document", "id", Kind.DOCUMENT, "created_at, id"),
         Spec("document_line", "id", Kind.IMMUTABLE, "created_at, id"),
+        Spec("supply_request", "id", Kind.LWW, "created_at, id"),
+        Spec("supply_request_line", "id", Kind.LWW, "created_at, id"),
         Spec("payment", "id", Kind.IMMUTABLE, "created_at, id"),
         Spec("inventory_movement", "id", Kind.IMMUTABLE, "created_at, id"),
         Spec("currency_purchase", "id", Kind.LWW, "created_at, id"),
@@ -380,8 +384,8 @@ class SyncEngine(
 
         /** Orden de borrado al unirse a un negocio (hijos antes que padres). */
         private val WIPE_ORDER = listOf(
-            "user_permission", "user_location", "stock", "payment", "document_line", "stock_count_line", "stock_count", "document",
-            "purchase_order_line", "purchase_order",
+            "user_permission", "user_location", "stock", "payment", "document_line", "stock_count_line", "stock_count", "supply_request_line", "supply_request", "document",
+            "purchase_order_line", "purchase_order", "recipe_line", "recipe",
             "customer_payment", "currency_purchase", "cash_session", "exchange_rate", "product", "party", "app_user",
             "adjustment_reason", "unit", "category", "location", "currency", "setting", "device",
             "document_sequence", "sync_conflict", "sync_peer", "sync_outbox",

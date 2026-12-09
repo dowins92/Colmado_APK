@@ -7,6 +7,8 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 enum class LicenseModule(val label: String) {
     Venta("Área de Venta"),
     Almacen("Almacén"),
+    /** v1.1: Área de Elaboración (fichas de costo y producción); se vende aparte. */
+    Elaboracion("Elaboración"),
 }
 
 /**

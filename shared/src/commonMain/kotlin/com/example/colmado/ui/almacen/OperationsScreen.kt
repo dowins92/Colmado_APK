@@ -179,7 +179,8 @@ private fun OperationEditor(
     // La salida a un área de venta sale de un almacén (no de otra área)
     val fromChoices = if (type == DocumentType.ISSUE) locations.filter { it.kind != "SALES_AREA" } else locations
     if (needsFrom && from != null && fromChoices.none { it.id == from }) from = fromChoices.firstOrNull()?.id
-    val toChoices = if (type == DocumentType.ISSUE) locations.filter { it.kind == "SALES_AREA" } else locations
+    // Salidas: a un área de venta o a un área de elaboración (materias primas, o el elaborado hacia la venta)
+    val toChoices = if (type == DocumentType.ISSUE) locations.filter { it.kind == "SALES_AREA" || it.kind == "PRODUCTION" } else locations
     if (type == DocumentType.ISSUE && to != null && toChoices.none { it.id == to }) to = toChoices.firstOrNull()?.id
 
     AlmacenScaffold("Nueva ${kind.singular.lowercase()}", onBack = onCancel) {

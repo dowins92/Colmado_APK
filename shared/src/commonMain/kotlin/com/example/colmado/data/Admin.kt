@@ -134,10 +134,10 @@ class LocationService(
 ) {
     fun all() = db.locationsQueries.selectActive().executeAsList()
 
-    /** [kind]: "SALES_AREA" o "WAREHOUSE" (el almacén central ya existe y es único). */
+    /** [kind]: "SALES_AREA", "WAREHOUSE" o "PRODUCTION" (área de elaboración); el almacén central ya existe y es único. */
     fun add(name: String, kind: String, userId: String): String? {
         if (name.isBlank()) return "El nombre es obligatorio"
-        if (kind !in setOf("SALES_AREA", "WAREHOUSE")) return "Tipo de ubicación no válido"
+        if (kind !in setOf("SALES_AREA", "WAREHOUSE", "PRODUCTION")) return "Tipo de ubicación no válido"
         if (all().any { it.name.equals(name.trim(), ignoreCase = true) }) return "Ya existe una ubicación con ese nombre"
         val now = clock()
         val id = newId()
@@ -151,6 +151,35 @@ class LocationService(
         val now = clock()
         db.locationsQueries.rename(name.trim(), now, id)
         db.auditQueries.insert(newId(), now, userId, "LOCATION_RENAMED", "location", id, name.trim(), deviceCode)
+        return null
+    }
+
+    /**
+     * Elimina una ubicación (queda borrada, no se pierde su historial). Solo si está vacía y sin
+     * nada pendiente: sin mercancía, sin caja abierta, sin transferencias por recibir ni pedidos.
+     * El almacén central y la última área de venta no se pueden eliminar. Devuelve un error o null.
+     */
+    fun remove(id: String, userId: String): String? {
+        val loc = db.locationsQueries.selectById(id).executeAsOneOrNull()?.takeIf { it.deleted_at == null } ?: return "Esa ubicación ya no existe"
+        val q = db.locationsQueries
+        when {
+            loc.kind == "CENTRAL" -> return "El almacén central no se puede eliminar"
+            loc.kind == "SALES_AREA" && all().count { it.kind == "SALES_AREA" } <= 1 -> return "Debe quedar al menos un área de venta"
+            q.stockLeftAt(id).executeAsOne() > 0 -> return "Todavía hay mercancía en «${loc.name}». Pásala a otra ubicación con una transferencia o una salida, o ajústala, y vuelve a intentarlo."
+            CashService(db, deviceCode).openAt(id) != null -> return "La caja de «${loc.name}» está abierta. Ciérrala antes de eliminar el área."
+            q.pendingDocumentsAt(id).executeAsOne() > 0 -> return "Hay transferencias pendientes de recibir en «${loc.name}». Recíbelas o anúlalas primero."
+            q.pendingRequestsAt(id).executeAsOne() > 0 -> return "Hay pedidos de materias primas pendientes de «${loc.name}». Atiéndelos o recházalos primero."
+        }
+        val now = clock()
+        db.transaction {
+            // Los usuarios dejan de tener asignada esa área (el cambio viaja con cada usuario al sincronizar)
+            q.usersAt(id).executeAsList().forEach { u ->
+                db.usersQueries.unassignLocation(u, id)
+                db.usersQueries.touch(now, u)
+            }
+            q.softDelete(now, id)
+            db.auditQueries.insert(newId(), now, userId, "LOCATION_REMOVED", "location", id, loc.name, deviceCode)
+        }
         return null
     }
 }

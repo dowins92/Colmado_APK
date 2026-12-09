@@ -27,7 +27,8 @@ CREATE TABLE document (
         'ISSUE', 'INTERNAL_USE', 'SHRINKAGE',  -- Salidas: a área de venta, consumo interno, mermas
         'SUPPLIER_RETURN',
         'TRANSFER',                            -- Transferencias entre ubicaciones
-        'ADJUSTMENT', 'PHYSICAL_COUNT'         -- Ajustes y conteo físico
+        'ADJUSTMENT', 'PHYSICAL_COUNT',        -- Ajustes y conteo físico
+        'PRODUCTION'                           -- v11: producción en un área de elaboración
     )),
     number INTEGER NOT NULL,                   -- consecutivo por tipo y dispositivo
     status TEXT NOT NULL CHECK (status IN ('DRAFT', 'CONFIRMED', 'CANCELLED')),
@@ -75,8 +76,13 @@ CREATE TABLE document_line (
     total_cents INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     origin_device TEXT NOT NULL,
-    expires_on TEXT  -- v8: vencimiento del lote recibido (aaaa-mm-dd), en entradas
+    expires_on TEXT,  -- v8: vencimiento del lote recibido (aaaa-mm-dd), en entradas
+    planned_qty_milli INTEGER  -- v11: en producción, la cantidad que pedía la ficha de costo
 );
+
+-- Producción: guarda junto a lo consumido de verdad lo que pedía la ficha
+setLinePlanned:
+UPDATE document_line SET planned_qty_milli = ? WHERE id = ?;
 
 CREATE UNIQUE INDEX document_line_no ON document_line(document_id, line_no);
 

@@ -59,11 +59,13 @@ enum class Module(val title: String) {
     Venta("Área de Venta"),
     Almacen("Almacén"),
     Administracion("Administración"),
+    /** v1.1: Área de Elaboración (si la licencia la incluye). */
+    Elaboracion("Elaboración"),
 }
 
 /** @param showAdmin el módulo Administración solo lo ve el administrador. */
 @Composable
-fun WelcomeScreen(onModuleSelected: (Module) -> Unit, showAdmin: Boolean = false) {
+fun WelcomeScreen(onModuleSelected: (Module) -> Unit, showAdmin: Boolean = false, showElaboracion: Boolean = false) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -112,6 +114,12 @@ fun WelcomeScreen(onModuleSelected: (Module) -> Unit, showAdmin: Boolean = false
                     modifier = Modifier.weight(1f),
                     onClick = { onModuleSelected(Module.Almacen) },
                 ) { WarehouseIllustration(it) }
+            }
+            if (showElaboracion) {
+                ElaboracionModuleCard(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp),
+                    onClick = { onModuleSelected(Module.Elaboracion) },
+                )
             }
             if (showAdmin) {
                 AdminModuleCard(
@@ -295,6 +303,35 @@ private fun AdminModuleCard(modifier: Modifier = Modifier, onClick: () -> Unit) 
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 21.sp),
             )
             Text("Usuarios, monedas y configuración", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+        }
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).background(ColmadoColors.Orange),
+            contentAlignment = Alignment.Center,
+        ) { Chevron(Modifier.size(22.dp)) }
+    }
+}
+
+/** Tarjeta del módulo Elaboración (verde): fichas de costo y producción. */
+@Composable
+private fun ElaboracionModuleCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    val green = com.example.colmado.ui.elaboracion.ElabGreen
+    Row(
+        modifier
+            .shadow(10.dp, shape, ambientColor = green, spotColor = green)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(green, Color(0xFF4CC47F))))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) { com.example.colmado.ui.elaboracion.ElaboracionIllustration(Modifier.size(52.dp)) }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text("Elaboración", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 21.sp)
+            Text("Fichas de costo y producción", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
         }
         Box(
             Modifier.size(42.dp).clip(CircleShape).background(ColmadoColors.Orange),
