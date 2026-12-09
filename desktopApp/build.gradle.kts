@@ -35,6 +35,8 @@ compose.desktop {
                 shortcut = true
                 dirChooser = true
                 upgradeUuid = "6f1c2b9a-4d3e-4b8a-9c71-2e5d8a0b7f34"
+                // Icono del ejecutable, del instalador y de los accesos directos (el logo de Colmado)
+                iconFile.set(project.file("icons/colmado.ico"))
             }
         }
     }
