@@ -200,6 +200,28 @@ class WarehouseSettings(
     fun costingMethod(): CostingMethod = CostingMethod.entries.firstOrNull { it.name == get(KEY_COSTING) } ?: CostingMethod.AVERAGE
     fun setCostingMethod(method: CostingMethod, userId: String) = put(KEY_COSTING, method.name, userId)
 
+    // ------------------------------------------------------------ Margen (v13)
+
+    /** Margen mínimo sobre el costo (centésimas de %): por debajo, el producto sale en Alertas. 0 = sin aviso. */
+    fun minMarginBp(): Long = get(KEY_MIN_MARGIN)?.toLongOrNull() ?: 0
+
+    /** Margen con el que se calcula el precio sugerido (si no se indicó, el mínimo). */
+    fun targetMarginBp(): Long = get(KEY_TARGET_MARGIN)?.toLongOrNull()?.takeIf { it > 0 } ?: minMarginBp()
+
+    fun setMargins(minBp: Long, targetBp: Long, userId: String): String? {
+        if (minBp !in 0..100_000 || targetBp !in 0..100_000) return "El margen debe estar entre 0 y 1000 %"
+        if (targetBp in 1 until minBp) return "El margen del precio sugerido no puede ser menor que el mínimo"
+        put(KEY_MIN_MARGIN, minBp.toString(), userId)
+        put(KEY_TARGET_MARGIN, targetBp.toString(), userId)
+        return null
+    }
+
+    /** Precio sugerido para [costCents] con el margen deseado, redondeado hacia arriba al peso entero. */
+    fun suggestedPrice(costCents: Long): Long {
+        val raw = costCents + (costCents * targetMarginBp() + 9_999) / 10_000
+        return (raw + 99) / 100 * 100
+    }
+
     // ------------------------------------------------------------ Numeración
 
     fun prefix(type: DocumentType): String = get(KEY_PREFIX + type.name) ?: Nomenclators.prefixes.getValue(type)
@@ -249,6 +271,8 @@ class WarehouseSettings(
         const val KEY_MIN_STOCK = "default_min_stock_milli"
         const val KEY_TRANSFER_CONFIRM = "transfer_requires_confirmation"
         const val KEY_COSTING = "costing_method"
+        const val KEY_MIN_MARGIN = "min_margin_bp"
+        const val KEY_TARGET_MARGIN = "target_margin_bp"
         const val KEY_PREFIX = "doc_prefix_"
 
         /** Carga los nomencladores básicos si la base está vacía (al instalar o tras migrar). */

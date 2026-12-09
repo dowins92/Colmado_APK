@@ -124,7 +124,7 @@ private fun FigureList(title: String, items: List<ProductFigure>, emptyText: Str
 
 /** Almacén → Alertas: agotados, bajo mínimo, transferencias por confirmar y pedidos por recibir. */
 @Composable
-fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, onOpen: (AlmacenFeature) -> Unit) {
+fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, userId: String? = null, onOpen: (AlmacenFeature) -> Unit) {
     val alerts = remember { AlertsService(db, deviceCode) }
     val ops = remember { OperationsService(db, deviceCode) }
     val orders = remember { PurchaseOrderService(db, deviceCode) }
@@ -133,9 +133,14 @@ fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, on
     val transfers = remember(dataVersion) { alerts.pendingTransfers() }
     val pendingOrders = remember(dataVersion) { alerts.pendingOrders() }
     val expiring = remember(dataVersion) { alerts.expiring(com.example.colmado.platform.todayIso()) }
+    var marginVersion by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val margins = remember(dataVersion, marginVersion) { alerts.lowMargins() }
+    var marginNotice by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val minMargin = remember(dataVersion) { com.example.colmado.data.WarehouseSettings(db, deviceCode).minMarginBp() }
 
     AlmacenScaffold("Alertas", onBack) {
-        if (stock.isEmpty() && transfers.isEmpty() && pendingOrders.isEmpty() && expiring.isEmpty()) {
+        marginNotice?.let { com.example.colmado.ui.admin.Notice(it, false) }
+        if (stock.isEmpty() && transfers.isEmpty() && pendingOrders.isEmpty() && expiring.isEmpty() && margins.isEmpty()) {
             AdminCard { Text("Todo en orden: no hay alertas.", color = Success, fontWeight = FontWeight.Bold) }
         }
         val expired = expiring.filter { it.expired }
@@ -148,6 +153,34 @@ fun AlertsScreen(db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, on
                 val cuando = when (a.daysLeft) { 0L -> "hoy"; 1L -> "mañana"; else -> "en ${a.daysLeft} días" }
                 AlertRow(a.name, "Vence $cuando (${com.example.colmado.data.IsoDates.toDayMonthYear(a.expiresOn)})", "${Quantities.format(a.qtyMilli)} ${a.unit}", Warning)
             }
+        }
+        // Margen bajo: el costo subió (precios variables) y el precio de venta se quedó atrás
+        if (margins.isNotEmpty()) AlertCard("Margen bajo (${margins.size}) · mínimo ${com.example.colmado.data.Percent.format(minMargin)}", Warning) {
+            Text("El costo subió y el precio no. Pon el precio sugerido o cámbialo en Productos.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            margins.forEach { m ->
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.name, color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "Costo ${m.costCents.money()} · precio ${m.priceCents.money()} · margen ${if (m.marginBp < 0) "-" else ""}${com.example.colmado.data.Percent.format(kotlin.math.abs(m.marginBp))}",
+                            color = if (m.marginBp < 0) Danger else Muted, fontSize = 12.sp,
+                        )
+                    }
+                    if (userId != null) Text(
+                        "Poner ${m.suggestedCents.money()}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Success)
+                            .clickable { alerts.applyPrice(m.productId, m.suggestedCents, userId); marginNotice = "«${m.name}» ahora se vende a ${m.suggestedCents.money()}"; marginVersion++ }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) else Text("Sugerido ${m.suggestedCents.money()}", color = Success, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+            if (userId != null && margins.size > 1) Text(
+                "Poner todos los precios sugeridos", color = Success, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                    margins.forEach { alerts.applyPrice(it.productId, it.suggestedCents, userId) }
+                    marginNotice = "Precios actualizados en ${margins.size} productos"; marginVersion++
+                }.padding(vertical = 4.dp),
+            )
         }
         val soldOut = stock.filter { it.soldOut }
         val low = stock.filter { !it.soldOut }

@@ -156,6 +156,20 @@ private fun ProductEditor(session: Session, db: ColmadoDatabase, deviceCode: Str
                 Field("Precio de venta", price, { price = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
                 Field("Costo", cost, { cost = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
             }
+            // Margen con el precio y el costo escritos, y el precio sugerido si queda por debajo del mínimo
+            if (priceCents != null && costCents != null && costCents > 0) {
+                val marginBp = (priceCents - costCents) * 10_000 / costCents
+                val minBp = warehouse.minMarginBp()
+                val low = minBp > 0 && marginBp < minBp
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Margen: ${if (marginBp < 0) "-" else ""}${com.example.colmado.data.Percent.format(kotlin.math.abs(marginBp))}" +
+                            if (low) " · por debajo del mínimo (${com.example.colmado.data.Percent.format(minBp)})" else "",
+                        color = if (low || marginBp < 0) Danger else Success, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                    )
+                    if (low) TextLink("Usar ${warehouse.suggestedPrice(costCents).money()}", Success) { price = warehouse.suggestedPrice(costCents).centsText() }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("Código de barras", barcode, { barcode = it.filter(Char::isLetterOrDigit).take(20); error = null }, Modifier.weight(1f), keyboard = KeyboardType.Number)
                 ScanButton("Apunta al código de barras del envase") { barcode = it.filter(Char::isLetterOrDigit).take(20); error = null }
@@ -213,6 +227,7 @@ private fun ProductEditor(session: Session, db: ColmadoDatabase, deviceCode: Str
             }
             if (product != null) {
                 val active = product.active == 1L
+                // (el historial del costo va en su propia tarjeta, debajo)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextLink(if (active) "Desactivar (deja de venderse)" else "Volver a activar", if (active) Danger else ColmadoColors.Blue) {
                         products.setActive(product.id, !active, session.user.id)
@@ -221,5 +236,41 @@ private fun ProductEditor(session: Session, db: ColmadoDatabase, deviceCode: Str
                 }
             }
         }
+        if (product != null) CostHistoryCard(db, deviceCode, product)
+    }
+}
+
+/** Cómo fue cambiando el costo del producto con cada entrada o producción (v13). */
+@Composable
+private fun CostHistoryCard(db: ColmadoDatabase, deviceCode: String, product: ProductsFull) {
+    val history = remember(product.id) { com.example.colmado.data.AlertsService(db, deviceCode).costHistory(product.id) }
+    var showAll by remember(product.id) { mutableStateOf(false) }
+    AdminCard {
+        SectionTitle("Historial del costo", "Cada compra o producción y cómo quedó el costo (${com.example.colmado.data.WarehouseSettings(db, deviceCode).costingMethod().label.lowercase()})")
+        if (history.isEmpty()) Text("Todavía no hay entradas con costo de este producto.", color = Muted, fontSize = 14.sp)
+        (if (showAll) history else history.take(6)).forEach { h ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ColmadoColors.Background).padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        (h.document ?: "—") + " · " + com.example.colmado.platform.formatDateTime(h.at),
+                        color = if (h.cancelled) Muted else ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                    )
+                    if (h.cancelled) Text("Anulada", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                val foreign = if (h.currencyCode != null && h.foreignCostCents != null)
+                    " (${h.foreignCostCents.centsText()} ${h.currencyCode} a ${h.rateMicro?.let { com.example.colmado.data.Rates.format(it) } ?: "?"})" else ""
+                Text(
+                    "Entraron ${Quantities.format(h.qtyMilli)} ${product.unit_abbr} a ${h.purchaseCostCents.money()}" + foreign + (h.supplier?.let { " · $it" } ?: ""),
+                    color = Muted, fontSize = 12.sp,
+                )
+                val up = h.costAfterCents > h.costBeforeCents
+                val down = h.costAfterCents < h.costBeforeCents
+                Text(
+                    "Costo: ${h.costBeforeCents.money()} → ${h.costAfterCents.money()}" + when { up -> "  ▲"; down -> "  ▼"; else -> "" },
+                    color = when { up -> Danger; down -> Success; else -> ColmadoColors.NavyText }, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        if (history.size > 6) TextLink(if (showAll) "Ver menos" else "Ver todo (${history.size})") { showAll = !showAll }
     }
 }

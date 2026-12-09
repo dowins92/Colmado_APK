@@ -186,7 +186,27 @@ data class StockAlert(val productId: String, val name: String, val unit: String,
     val soldOut: Boolean get() = qtyMilli <= 0
 }
 
-/** Alertas de Almacén: mínimos, agotados y lo pendiente de recibir. */
+/** Producto cuyo precio deja menos margen que el mínimo (el costo subió y el precio no). */
+data class MarginAlert(val productId: String, val name: String, val unit: String, val costCents: Long, val priceCents: Long, val marginBp: Long, val suggestedCents: Long)
+
+/** Historial del costo de un producto: una entrada o producción que lo cambió. */
+data class CostHistoryEntry(
+    val at: Long,
+    val document: String?,
+    val cancelled: Boolean,
+    val supplier: String?,
+    val qtyMilli: Long,
+    val purchaseCostCents: Long,
+    val costBeforeCents: Long,
+    val costAfterCents: Long,
+    val method: CostingMethod,
+    /** Entrada en divisas: moneda, tasa usada y costo de la compra en esa moneda. */
+    val currencyCode: String?,
+    val rateMicro: Long?,
+    val foreignCostCents: Long?,
+)
+
+/** Alertas de Almacén: mínimos, agotados, margen bajo y lo pendiente de recibir. */
 class AlertsService(private val db: ColmadoDatabase, private val deviceCode: String) {
     private val operations = OperationsService(db, deviceCode)
 
@@ -202,7 +222,47 @@ class AlertsService(private val db: ColmadoDatabase, private val deviceCode: Str
     fun pendingTransfers() = operations.pendingTransfers()
     fun pendingOrders() = PurchaseOrderService(db, deviceCode).pending()
 
-    fun count(todayIso: String? = null): Int = stock().size + pendingTransfers().size + pendingOrders().size +
+    /** Productos activos con costo cuyo precio queda por debajo del margen mínimo (si está configurado). */
+    fun lowMargins(): List<MarginAlert> {
+        val settings = WarehouseSettings(db, deviceCode)
+        val min = settings.minMarginBp()
+        if (min <= 0) return emptyList()
+        return ProductService(db, deviceCode).all()
+            .filter { it.active == 1L && it.cost_cents > 0 }
+            .mapNotNull { p ->
+                val margin = (p.price_cents - p.cost_cents) * 10_000 / p.cost_cents
+                if (margin >= min) null
+                else MarginAlert(p.id, p.name, p.unit_abbr, p.cost_cents, p.price_cents, margin, settings.suggestedPrice(p.cost_cents))
+            }
+            .sortedBy { it.marginBp }
+    }
+
+    /** Pone el precio sugerido (o el que se indique) a un producto con margen bajo. */
+    fun applyPrice(productId: String, priceCents: Long, userId: String): String? {
+        if (priceCents <= 0) return "El precio debe ser mayor que cero"
+        val p = db.catalogQueries.selectProductById(productId).executeAsOneOrNull() ?: return "El producto no existe"
+        val now = nowMillis()
+        db.transaction {
+            db.catalogQueries.updatePrice(priceCents, p.cost_cents, now, productId)
+            db.auditQueries.insert(newId(), now, userId, "PRICE_FROM_MARGIN", "product", productId, "${p.price_cents} → $priceCents", deviceCode)
+        }
+        DataChanges.notifyChanged()
+        return null
+    }
+
+    /** Cómo fue cambiando el costo de un producto (lo más reciente primero). */
+    fun costHistory(productId: String, limit: Long = 50): List<CostHistoryEntry> =
+        db.costsQueries.costHistory(productId, limit).executeAsList().map { c ->
+            CostHistoryEntry(
+                c.created_at,
+                c.document_id?.let { operations.document(it) }?.let { operations.number(it) },
+                c.doc_status == "CANCELLED", c.supplier_name, c.qty_milli, c.purchase_cost_cents, c.cost_before_cents, c.cost_after_cents,
+                CostingMethod.entries.firstOrNull { it.name == c.method } ?: CostingMethod.AVERAGE,
+                c.currency_code, c.rate_micro, c.foreign_cost_cents,
+            )
+        }
+
+    fun count(todayIso: String? = null): Int = stock().size + lowMargins().size + pendingTransfers().size + pendingOrders().size +
         (todayIso?.let { expiringLots(it, 30).size } ?: 0)
 
     internal fun expiringLots(todayIso: String, withinDays: Long): List<ExpiryAlert> {

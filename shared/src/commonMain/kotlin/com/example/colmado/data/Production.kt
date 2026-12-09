@@ -195,6 +195,8 @@ class ProductionService(
         val expenses = (sheet.expensesCents * qtyMilli + sheet.yieldMilli / 2) / sheet.yieldMilli
         val unitCost = ((materials + expenses) * Qty.ONE + qtyMilli / 2) / qtyMilli
         // El costo del producto elaborado se calcula con las existencias de antes (como una entrada)
+        val costBefore = db.catalogQueries.selectProductById(sheet.productId).executeAsOne().cost_cents
+        val stockBefore = maxOf(0L, db.stockQueries.totalOf(sheet.productId).executeAsOne() ?: 0L)
         val newCost = operations.newCost(OperationLine(sheet.productId, qtyMilli, unitCost))
 
         val lines = needs.filter { (used[it.productId] ?: 0) > 0 }.map { n -> LineInput(n.productId, -(used[n.productId] ?: 0), unitCostCents = n.unitCostCents) } +
@@ -214,6 +216,10 @@ class ProductionService(
                         db.documentsQueries.setLinePlanned(p, l.id)
                     }
                     db.catalogQueries.updateCost(newCost, now, sheet.productId)
+                    db.costsQueries.insertCostChange(
+                        newId(), sheet.productId, r.documentId, qtyMilli, unitCost, costBefore, newCost, stockBefore,
+                        WarehouseSettings(db, deviceCode).costingMethod().name, userId, now, deviceCode,
+                    )
                 }
                 val doc = operations.document(r.documentId)!!
                 OperationResult.Done(r.documentId, operations.number(doc), pending = false)

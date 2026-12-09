@@ -12,7 +12,8 @@ enum class OperationKind(val title: String, val singular: String, val types: Lis
 
 /** Una línea de la operación: cantidad en milésimas de la unidad; costo unitario en céntimos. */
 /** Línea de una operación. [expiresOn] (aaaa-mm-dd): vencimiento del lote, solo en entradas. */
-data class OperationLine(val productId: String, val qtyMilli: Long, val unitCostCents: Long = 0, val expiresOn: String? = null)
+/** [foreignCostCents]: en una entrada en divisas, el costo unitario en esa moneda ([unitCostCents] va en moneda base). */
+data class OperationLine(val productId: String, val qtyMilli: Long, val unitCostCents: Long = 0, val expiresOn: String? = null, val foreignCostCents: Long? = null)
 
 sealed interface OperationResult {
     /** [pending]: transferencia que queda pendiente de recibir. */
@@ -81,6 +82,9 @@ class OperationsService(
         partyId: String? = null,
         reasonId: String? = null,
         notes: String? = null,
+        /** Entrada pagada en otra moneda: su código y la tasa usada (micro-unidades de moneda base por unidad). */
+        currencyCode: String? = null,
+        rateMicro: Long? = null,
     ): OperationResult {
         if (lines.isEmpty()) return OperationResult.Failed("Añade al menos un producto")
         if (lines.any { it.qtyMilli <= 0 }) return OperationResult.Failed("Todas las cantidades deben ser mayores que cero")
@@ -90,6 +94,9 @@ class OperationsService(
 
         // Costo nuevo de cada producto, calculado con las existencias de antes de la entrada
         val newCosts = if (isEntry) lines.filter { it.unitCostCents > 0 }.associate { l -> l.productId to newCost(l) } else emptyMap()
+        val before = newCosts.keys.associateWith { id ->
+            db.catalogQueries.selectProductById(id).executeAsOne().cost_cents to maxOf(0L, db.stockQueries.totalOf(id).executeAsOne() ?: 0L)
+        }
 
         val input = DocumentInput(
             type = type, userId = userId,
@@ -100,12 +107,8 @@ class OperationsService(
             fromLocationId = fromLocationId, toLocationId = toLocationId,
             partyId = partyId, reasonId = reasonId, notes = notes?.trim()?.ifBlank { null },
         )
-        return when (val r = inventory.post(input, pending)) {
+        return when (val r = db.transactionWithResult { inventory.post(input, pending).also { r -> if (r is PostResult.Posted) afterEntry(r.documentId, userId, lines, newCosts, before, currencyCode, rateMicro) } }) {
             is PostResult.Posted -> {
-                if (newCosts.isNotEmpty()) {
-                    val now = clock()
-                    newCosts.forEach { (id, cost) -> db.catalogQueries.updateCost(cost, now, id) }
-                }
                 val doc = document(r.documentId)!!
                 OperationResult.Done(r.documentId, number(doc), pending)
             }
@@ -125,6 +128,28 @@ class OperationsService(
         is PostResult.Posted -> OperationResult.Done(documentId, number(document(documentId)!!), pending = false)
         is PostResult.InsufficientStock -> OperationResult.Failed(shortageMessage(r) + " No se puede anular: ya salió mercancía de esa entrada.")
         is PostResult.Invalid -> OperationResult.Failed(r.reason)
+    }
+
+    /**
+     * Tras confirmar una entrada (en la misma transacción): moneda y tasa si fue en divisas, costo
+     * nuevo de cada producto y su rastro en el historial del costo.
+     */
+    private fun afterEntry(
+        documentId: String, userId: String, lines: List<OperationLine>, newCosts: Map<String, Long>,
+        before: Map<String, Pair<Long, Long>>, currencyCode: String?, rateMicro: Long?,
+    ) {
+        val now = clock()
+        if (currencyCode != null && rateMicro != null) {
+            db.documentsQueries.setDocumentCurrency(currencyCode, rateMicro, documentId)
+            lines.forEachIndexed { i, l -> l.foreignCostCents?.let { db.documentsQueries.setLineForeignCost(it, documentId, (i + 1).toLong()) } }
+        }
+        val method = warehouse.costingMethod().name
+        newCosts.forEach { (id, cost) ->
+            db.catalogQueries.updateCost(cost, now, id)
+            val (costBefore, stockBefore) = before.getValue(id)
+            val line = lines.first { it.productId == id }
+            db.costsQueries.insertCostChange(newId(), id, documentId, lines.filter { it.productId == id }.sumOf { it.qtyMilli }, line.unitCostCents, costBefore, cost, stockBefore, method, userId, now, deviceCode)
+        }
     }
 
     /** Costo nuevo del producto al entrar [line] (promedio o último costo, según la configuración). */

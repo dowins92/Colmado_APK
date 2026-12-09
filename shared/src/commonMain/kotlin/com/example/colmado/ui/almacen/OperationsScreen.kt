@@ -172,6 +172,13 @@ private fun OperationEditor(
     var error by remember { mutableStateOf<String?>(null) }
     var suppliersVersion by remember { mutableIntStateOf(0) }
     var newSupplier by remember { mutableStateOf("") }
+    // Entradas en divisas (v13): moneda de los costos y tasa de esta compra
+    val currencyService = remember { com.example.colmado.data.CurrencyService(db, deviceCode) }
+    val baseCurrency = remember { currencyService.base() }
+    val foreignCurrencies = remember { currencyService.active().filter { it.is_base == 0L && currencyService.currentRate(it.code) != null } }
+    var currencyCode by remember { mutableStateOf<String?>(null) }
+    var rateText by remember { mutableStateOf("") }
+    val rateMicro = currencyCode?.let { com.example.colmado.data.Rates.parse(rateText)?.takeIf { r -> r > 0 } }
 
     val isEntry = kind == OperationKind.Entradas
     val needsFrom = type.direction != DocumentType.Direction.IN
@@ -209,6 +216,27 @@ private fun OperationEditor(
                     }
                 }
             }
+            // Compra pagada en otra moneda: los costos se escriben en esa moneda y se pasan a moneda base con la tasa
+            if (isEntry && foreignCurrencies.isNotEmpty()) {
+                ChoiceRow("Moneda de los costos") {
+                    Choice(baseCurrency?.code ?: "Moneda base", currencyCode == null) {
+                        if (currencyCode != null) lines.forEach { l -> l.cost = if (l.product.cost_cents > 0) l.product.cost_cents.centsText() else "" }
+                        currencyCode = null; error = null
+                    }
+                    foreignCurrencies.forEach { c ->
+                        Choice(c.code, currencyCode == c.code) {
+                            val rate = currencyService.currentRate(c.code)!!
+                            currencyCode = c.code; rateText = com.example.colmado.data.Rates.format(rate); error = null
+                            // Costos de partida convertidos a la moneda elegida
+                            lines.forEach { l -> l.cost = if (l.product.cost_cents > 0) com.example.colmado.data.Rates.fromBase(l.product.cost_cents, rate).centsText() else "" }
+                        }
+                    }
+                }
+                if (currencyCode != null) {
+                    Field("Tasa de esta compra: 1 $currencyCode = … ${baseCurrency?.code ?: ""}", rateText, { rateText = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(12); error = null }, keyboard = KeyboardType.Decimal)
+                    Text("Viene la tasa vigente; cámbiala si pagaste a otra. Los costos se guardan en ${baseCurrency?.code ?: "moneda base"} con esta tasa y la entrada recuerda la moneda y la tasa.", color = Muted, fontSize = 12.sp)
+                }
+            }
             if (type == DocumentType.SHRINKAGE) {
                 val reasons = remember { ops.warehouse.activeReasons().filter { it.direction != "IN" } }
                 ChoiceRow("Motivo") { reasons.forEach { r -> Choice(r.name, reasonId == r.id) { reasonId = r.id; error = null } } }
@@ -217,13 +245,17 @@ private fun OperationEditor(
 
         AdminCard {
             SectionTitle("Productos", if (lines.isEmpty()) "Añade lo que ${if (isEntry) "entra" else "sale"}" else "${lines.size} productos")
-            lines.forEach { l -> LineEditor(l, isEntry, if (needsFrom) from else null, ops) { lines.remove(l) } }
+            lines.forEach { l -> LineEditor(l, isEntry, if (needsFrom) from else null, ops, currencyCode, rateMicro) { lines.remove(l) } }
             ActionButton("+ Añadir producto", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { picking = true; error = null }
             if (isEntry && lines.isNotEmpty()) {
                 val total = lines.sumOf { l -> (Quantities.parse(l.qty) ?: 0) * (parseCents(l.cost) ?: 0) / Qty.ONE }
                 Row {
                     Text("Total", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-                    Text(total.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    if (currencyCode == null) Text(total.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    else Column(horizontalAlignment = Alignment.End) {
+                        Text("${total.centsText()} $currencyCode", color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                        rateMicro?.let { Text("= ${com.example.colmado.data.Rates.toBase(total, it).money()}", color = Muted, fontSize = 13.sp) }
+                    }
                 }
             }
         }
@@ -234,13 +266,28 @@ private fun OperationEditor(
                 val parsed = lines.map { l ->
                     val qty = Quantities.parse(l.qty, decimals = l.product.unit_decimals == 1L)
                         ?: return@ActionButton run { error = "Revisa la cantidad de «${l.product.name}»" + if (l.product.unit_decimals == 0L) " (solo enteros)" else "" }
-                    val cost = if (isEntry) (if (l.cost.isBlank()) 0L else parseCents(l.cost) ?: return@ActionButton run { error = "Revisa el costo de «${l.product.name}»" }) else 0L
+                    val typed = if (isEntry) (if (l.cost.isBlank()) 0L else parseCents(l.cost) ?: return@ActionButton run { error = "Revisa el costo de «${l.product.name}»" }) else 0L
                     val expires = if (!isEntry || l.expires.isBlank()) null
                         else com.example.colmado.data.IsoDates.fromDayMonthYear(l.expires) ?: return@ActionButton run { error = "Revisa la fecha de vencimiento de «${l.product.name}» (dd/mm/aaaa)" }
-                    OperationLine(l.product.id, qty, cost, expires)
+                    if (currencyCode != null && isEntry) {
+                        val rate = rateMicro ?: return@ActionButton run { error = "Revisa la tasa de $currencyCode" }
+                        OperationLine(l.product.id, qty, com.example.colmado.data.Rates.toBase(typed, rate), expires, foreignCostCents = typed)
+                    } else OperationLine(l.product.id, qty, typed, expires)
                 }
-                when (val r = ops.post(type, session.user.id, parsed, if (needsFrom) from else null, if (needsTo) to else null, partyId, reasonId, notes)) {
-                    is OperationResult.Done -> onPosted(r.documentId, if (r.pending) "${kind.singular} ${r.number} enviada: pendiente de recibir" else "${kind.singular} ${r.number} registrada")
+                when (val r = ops.post(
+                    type, session.user.id, parsed, if (needsFrom) from else null, if (needsTo) to else null, partyId, reasonId, notes,
+                    currencyCode = if (isEntry) currencyCode else null, rateMicro = if (isEntry) rateMicro else null,
+                )) {
+                    is OperationResult.Done -> {
+                        // Tras una compra más cara, avisa de los productos que se quedaron por debajo del margen mínimo
+                        val low = if (isEntry) com.example.colmado.data.AlertsService(db, deviceCode).lowMargins().filter { m -> parsed.any { it.productId == m.productId } } else emptyList()
+                        val base = if (r.pending) "${kind.singular} ${r.number} enviada: pendiente de recibir" else "${kind.singular} ${r.number} registrada"
+                        onPosted(r.documentId, base + when (low.size) {
+                            0 -> ""
+                            1 -> ". «${low[0].name}» quedó por debajo del margen mínimo: precio sugerido ${low[0].suggestedCents.money()} (ver Alertas)"
+                            else -> ". ${low.size} productos quedaron por debajo del margen mínimo (ver Alertas)"
+                        })
+                    }
                     is OperationResult.Failed -> error = r.message
                 }
             }
@@ -262,7 +309,7 @@ private fun OperationEditor(
 }
 
 @Composable
-private fun LineEditor(l: EditLine, isEntry: Boolean, origin: String?, ops: OperationsService, onRemove: () -> Unit) {
+private fun LineEditor(l: EditLine, isEntry: Boolean, origin: String?, ops: OperationsService, currencyCode: String? = null, rateMicro: Long? = null, onRemove: () -> Unit) {
     val available = origin?.let { remember(it, l.product.id) { ops.stockOf(l.product.id, it) } }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ColmadoColors.Background).padding(10.dp),
@@ -280,8 +327,11 @@ private fun LineEditor(l: EditLine, isEntry: Boolean, origin: String?, ops: Oper
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field("Cantidad (${l.product.unit_abbr})", l.qty, { l.qty = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(9) },
                 Modifier.weight(1f), keyboard = KeyboardType.Decimal)
-            if (isEntry) Field("Costo unitario", l.cost, { l.cost = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(12) },
+            if (isEntry) Field(if (currencyCode != null) "Costo unitario ($currencyCode)" else "Costo unitario", l.cost, { l.cost = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(12) },
                 Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+        }
+        if (isEntry && currencyCode != null && rateMicro != null) parseCents(l.cost)?.let { c ->
+            Text("= ${com.example.colmado.data.Rates.toBase(c, rateMicro).money()} por ${l.product.unit_abbr}", color = Muted, fontSize = 12.sp)
         }
         if (isEntry) Field("Vence (dd/mm/aaaa, opcional)", l.expires, { t ->
             // Solo cifras: las barras se ponen solas (31122026 → 31/12/2026)
@@ -415,6 +465,7 @@ private fun DocumentDetail(
             doc.location_from_id?.let { DetailRow("Sale de", ops.locationName(it)) }
             doc.location_to_id?.let { DetailRow(if (isEntry) "Entra en" else "Hacia", ops.locationName(it)) }
             ops.partyName(doc.party_id)?.let { DetailRow("Proveedor", it) }
+            if (doc.currency_code != null && doc.exchange_rate_micro != null) DetailRow("Moneda", "${doc.currency_code} · tasa 1 ${doc.currency_code} = ${com.example.colmado.data.Rates.format(doc.exchange_rate_micro)}")
             ops.reasonName(doc.reason_id)?.let { DetailRow("Motivo", it) }
             doc.notes?.let { DetailRow("Notas", it) }
             if (doc.status == "CANCELLED") DetailRow("Anulado", listOfNotNull(doc.cancelled_at?.let(::formatDateTime), doc.cancel_reason).joinToString(" · "))
@@ -425,7 +476,7 @@ private fun DocumentDetail(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(l.product_name, color = ColmadoColors.NavyText, fontWeight = FontWeight.Medium)
-                        if (isEntry) Text("${l.unit_price_cents.money()} c/u", color = Muted, fontSize = 12.sp)
+                        if (isEntry) Text("${l.unit_price_cents.money()} c/u" + (l.foreign_cost_cents?.let { f -> " (${f.centsText()} ${doc.currency_code ?: ""})" } ?: ""), color = Muted, fontSize = 12.sp)
                     }
                     Text("${Quantities.format(l.qty_milli)} ${l.unit_abbr}", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
                     if (isEntry) Text(l.total_cents.money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp))

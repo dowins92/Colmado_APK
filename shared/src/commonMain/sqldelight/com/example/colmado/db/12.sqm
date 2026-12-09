@@ -1,0 +1,33 @@
+-- Migración 12 → 13: costos con precios variables.
+--
+-- 1. Entradas en otra moneda: el documento guarda la moneda y la tasa usadas, y cada línea su costo
+--    en esa moneda (el costo de la línea sigue en moneda base).
+-- 2. Historial del costo: cada entrada o producción que cambia el costo de un producto deja
+--    constancia del costo de antes, el de la compra y el resultante (promedio ponderado o último).
+
+ALTER TABLE document ADD COLUMN currency_code TEXT;
+ALTER TABLE document ADD COLUMN exchange_rate_micro INTEGER;
+ALTER TABLE document_line ADD COLUMN foreign_cost_cents INTEGER;
+
+CREATE TABLE cost_change (
+    id TEXT NOT NULL PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES product(id),
+    document_id TEXT REFERENCES document(id),     -- la entrada o producción que lo cambió
+    qty_milli INTEGER NOT NULL,                   -- cantidad que entró
+    purchase_cost_cents INTEGER NOT NULL,         -- costo unitario de esa compra (moneda base)
+    cost_before_cents INTEGER NOT NULL,           -- costo del producto antes
+    cost_after_cents INTEGER NOT NULL,            -- costo del producto después
+    stock_before_milli INTEGER NOT NULL,          -- existencias totales antes de la entrada
+    method TEXT NOT NULL,                         -- AVERAGE o LAST
+    user_id TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX cost_change_product ON cost_change(product_id, created_at);
+CREATE INDEX cost_change_created ON cost_change(created_at);
+
+CREATE TRIGGER cost_change_sync_insert AFTER INSERT ON cost_change
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('cost_change', new.id);
+END;

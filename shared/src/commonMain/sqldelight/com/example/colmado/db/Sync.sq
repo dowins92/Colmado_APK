@@ -363,3 +363,9 @@ CREATE TRIGGER supply_request_line_sync_update AFTER UPDATE ON supply_request_li
 BEGIN
     INSERT INTO sync_outbox(table_name, row_id) VALUES ('supply_request_line', new.id);
 END;
+
+-- v13: historial del costo de los productos
+CREATE TRIGGER cost_change_sync_insert AFTER INSERT ON cost_change
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('cost_change', new.id);
+END;

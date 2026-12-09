@@ -322,6 +322,13 @@ private fun AppNavigation(
     onLogout: () -> Unit,
 ) {
     var showAccount by remember { mutableStateOf(false) }
+    // Si eliminan el área en la que se trabaja, se pasa a otra de las suyas
+    val dataVersion = com.example.colmado.data.rememberDataVersion()
+    LaunchedEffect(dataVersion) {
+        val current = session.location ?: return@LaunchedEffect
+        val areas = users.salesAreasOf(session.user)
+        if (areas.none { it.id == current.id }) areas.firstOrNull()?.let(onChangeArea)
+    }
     CompositionLocalProvider(LocalOpenUserMenu provides { showAccount = true }, LocalChangeArea provides onChangeArea) {
         AppScreens(session, users, onLoadLicense, onLogout)
     }
@@ -333,7 +340,7 @@ private fun AppNavigation(
             actions = AccountActions(
                 biometricAvailable = session.isAdmin && biometric.available,
                 biometricEnabled = session.isAdmin && biometricEnabled,
-                salesAreas = remember(session.user.id) { users.salesAreasOf(session.user) },
+                salesAreas = remember(session.user.id, dataVersion) { users.salesAreasOf(session.user) },
                 onEnableBiometric = { pin, done ->
                     when {
                         !session.isAdmin -> done("La huella solo está disponible para el administrador")
@@ -538,7 +545,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 AlmacenFeature.ConteoFisico -> StockCountScreen(session, db, deviceCode, onBack = ::pop)
                 AlmacenFeature.Auditoria -> KardexScreen(db, deviceCode, onBack = ::pop)
                 AlmacenFeature.Reportes -> ReportsScreen(db, deviceCode, onBack = ::pop)
-                AlmacenFeature.Alertas -> AlertsScreen(db, deviceCode, onBack = ::pop) { f ->
+                AlmacenFeature.Alertas -> AlertsScreen(db, deviceCode, onBack = ::pop, userId = session.user.id) { f ->
                     push(Screen.Feature(AlmacenGroup.entries.first { f in it.features }, f))
                 }
                 else -> PlaceholderScreen(
@@ -674,7 +681,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             userName = session.user.name,
             userRole = com.example.colmado.data.roleLabel(session.user.role),
             area = session.location,
-            areas = remember(session.user.id) { users.salesAreasOf(session.user) },
+            areas = remember(session.user.id, dataVersion) { users.salesAreasOf(session.user) },
             onChangeArea = LocalChangeArea.current,
             shop = shop,
             notices = notices,

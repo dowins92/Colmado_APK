@@ -96,6 +96,9 @@ fun businessAlerts(db: ColmadoDatabase, deviceCode: String, session: Session): L
             )
         )
     }
+    alerts.lowMargins().forEach { m ->
+        add(BusinessAlert(DIcon.TrendUp, ColmadoColors.Orange, "Margen bajo: ${m.name}", "Costo ${m.costCents.money()} · precio ${m.priceCents.money()} · sugerido ${m.suggestedCents.money()}", toAlerts = true))
+    }
     runCatching { alerts.expiringLots(todayIso(), 30) }.getOrDefault(emptyList()).forEach { e ->
         add(
             BusinessAlert(

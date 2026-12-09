@@ -56,7 +56,10 @@ CREATE TABLE document (
     -- v4: motivo de ajuste elegido del nomenclador (el texto libre sigue en reason)
     reason_id TEXT REFERENCES adjustment_reason(id),
     -- v6: orden de compra que recibe esta entrada
-    purchase_order_id TEXT REFERENCES purchase_order(id)
+    purchase_order_id TEXT REFERENCES purchase_order(id),
+    -- v13: entrada pagada en otra moneda (los costos de las líneas siguen en moneda base)
+    currency_code TEXT,
+    exchange_rate_micro INTEGER
 );
 
 -- Numeración única por tipo y dispositivo (al sincronizar, varios dispositivos numeran en paralelo)
@@ -77,7 +80,8 @@ CREATE TABLE document_line (
     created_at INTEGER NOT NULL,
     origin_device TEXT NOT NULL,
     expires_on TEXT,  -- v8: vencimiento del lote recibido (aaaa-mm-dd), en entradas
-    planned_qty_milli INTEGER  -- v11: en producción, la cantidad que pedía la ficha de costo
+    planned_qty_milli INTEGER, -- v11: en producción, la cantidad que pedía la ficha de costo
+    foreign_cost_cents INTEGER -- v13: costo unitario en la moneda de la entrada
 );
 
 -- Producción: guarda junto a lo consumido de verdad lo que pedía la ficha
@@ -275,3 +279,10 @@ JOIN document ON document.id = document_line.document_id
 WHERE document.status = 'CONFIRMED' AND document.type IN ('PURCHASE', 'RECEIPT') AND document_line.qty_milli > 0
   AND document_line.product_id IN (SELECT DISTINCT product_id FROM document_line WHERE expires_on IS NOT NULL)
 ORDER BY document_line.product_id, document.created_at DESC, document_line.line_no DESC;
+
+-- v13: moneda y tasa de una entrada en divisas, y el costo de cada línea en esa moneda
+setDocumentCurrency:
+UPDATE document SET currency_code = ?, exchange_rate_micro = ? WHERE id = ?;
+
+setLineForeignCost:
+UPDATE document_line SET foreign_cost_cents = ? WHERE document_id = ? AND line_no = ?;

@@ -143,6 +143,7 @@ class LocationService(
         val id = newId()
         db.locationsQueries.insert(id, name.trim(), kind, now, now, deviceCode)
         db.auditQueries.insert(newId(), now, userId, "LOCATION_ADDED", "location", id, name.trim(), deviceCode)
+        DataChanges.notifyChanged() // el selector de área y las pantallas abiertas se actualizan
         return null
     }
 
@@ -151,6 +152,7 @@ class LocationService(
         val now = clock()
         db.locationsQueries.rename(name.trim(), now, id)
         db.auditQueries.insert(newId(), now, userId, "LOCATION_RENAMED", "location", id, name.trim(), deviceCode)
+        DataChanges.notifyChanged()
         return null
     }
 
@@ -180,6 +182,7 @@ class LocationService(
             q.softDelete(now, id)
             db.auditQueries.insert(newId(), now, userId, "LOCATION_REMOVED", "location", id, loc.name, deviceCode)
         }
+        DataChanges.notifyChanged()
         return null
     }
 }

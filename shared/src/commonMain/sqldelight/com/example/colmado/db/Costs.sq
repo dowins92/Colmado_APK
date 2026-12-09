@@ -1,0 +1,37 @@
+-- Historial del costo de cada producto (v13): una fila por entrada o producción que lo cambió.
+CREATE TABLE cost_change (
+    id TEXT NOT NULL PRIMARY KEY,
+    product_id TEXT NOT NULL REFERENCES product(id),
+    document_id TEXT REFERENCES document(id),     -- la entrada o producción que lo cambió
+    qty_milli INTEGER NOT NULL,                   -- cantidad que entró
+    purchase_cost_cents INTEGER NOT NULL,         -- costo unitario de esa compra (moneda base)
+    cost_before_cents INTEGER NOT NULL,           -- costo del producto antes
+    cost_after_cents INTEGER NOT NULL,            -- costo del producto después
+    stock_before_milli INTEGER NOT NULL,          -- existencias totales antes de la entrada
+    method TEXT NOT NULL,                         -- AVERAGE o LAST
+    user_id TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX cost_change_product ON cost_change(product_id, created_at);
+CREATE INDEX cost_change_created ON cost_change(created_at);
+
+insertCostChange:
+INSERT INTO cost_change(id, product_id, document_id, qty_milli, purchase_cost_cents, cost_before_cents, cost_after_cents,
+                        stock_before_milli, method, user_id, created_at, origin_device)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Historial de un producto, lo más reciente primero, con el documento, el proveedor y la moneda
+costHistory:
+SELECT cost_change.*, document.type AS doc_type, document.number AS doc_number, document.origin_device AS doc_device,
+       document.status AS doc_status, document.currency_code AS currency_code, document.exchange_rate_micro AS rate_micro,
+       party.name AS supplier_name,
+       (SELECT foreign_cost_cents FROM document_line WHERE document_line.document_id = cost_change.document_id
+            AND document_line.product_id = cost_change.product_id LIMIT 1) AS foreign_cost_cents
+FROM cost_change
+LEFT JOIN document ON document.id = cost_change.document_id
+LEFT JOIN party ON party.id = document.party_id
+WHERE cost_change.product_id = ?
+ORDER BY cost_change.created_at DESC
+LIMIT ?;

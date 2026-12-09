@@ -50,6 +50,7 @@ fun WarehouseConfigScreen(session: Session, warehouse: WarehouseSettings, onBack
         ReasonsCard(warehouse, userId)
         StockRulesCard(warehouse, userId)
         CostingCard(warehouse, userId)
+        MarginCard(warehouse, userId)
         NumberingCard(warehouse, userId)
     }
 }
@@ -259,6 +260,34 @@ private fun CostingCard(warehouse: WarehouseSettings, userId: String) {
             RadioRow(m.label, m.description, current == m) {
                 warehouse.setCostingMethod(m, userId); current = m
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Margen
+
+@Composable
+private fun MarginCard(warehouse: WarehouseSettings, userId: String) {
+    val pct = { bp: Long -> if (bp <= 0) "" else com.example.colmado.data.Percent.format(bp).removeSuffix(" %") }
+    var min by remember { mutableStateOf(pct(warehouse.minMarginBp())) }
+    var target by remember { mutableStateOf(pct(warehouse.targetMarginBp())) }
+    var notice by remember { mutableStateOf<NoticeState>(null) }
+    AdminCard {
+        SectionTitle(
+            "Margen de ganancia",
+            "Con precios que cambian, el costo sube con cada compra cara y el precio de venta no. Colmado avisa en Alertas de los productos que quedan por debajo del margen mínimo y sugiere un precio.",
+        )
+        Notice(notice?.first, notice?.second ?: false)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("Margen mínimo (%)", min, { min = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(6); notice = null }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+            Field("Margen del precio sugerido (%)", target, { target = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(6); notice = null }, Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+        }
+        Text("Ejemplo: con 30 %, un producto que cuesta $100 debería venderse al menos a $130. Déjalo vacío para no recibir avisos. El precio sugerido se redondea hacia arriba al peso entero.", color = Muted, fontSize = 12.sp)
+        ActionButton("Guardar margen", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) {
+            val minBp = if (min.isBlank()) 0L else com.example.colmado.data.Percent.parse(min) ?: return@ActionButton run { notice = "Revisa el margen mínimo" to true }
+            val targetBp = if (target.isBlank()) 0L else com.example.colmado.data.Percent.parse(target) ?: return@ActionButton run { notice = "Revisa el margen del precio sugerido" to true }
+            val e = warehouse.setMargins(minBp, targetBp, userId)
+            notice = (e ?: if (minBp == 0L) "Avisos de margen desactivados" else "Margen guardado") to (e != null)
         }
     }
 }
