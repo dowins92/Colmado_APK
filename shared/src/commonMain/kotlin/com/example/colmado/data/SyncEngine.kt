@@ -80,7 +80,7 @@ class SyncEngine(
         Spec("adjustment_reason", "id", Kind.LWW, "created_at, id"),
         Spec("app_user", "id", Kind.LWW, "created_at, id"),
         Spec("party", "id", Kind.LWW, "created_at, id"),
-        Spec("product", "id", Kind.LWW, "created_at, id"),
+        Spec("product", "id", Kind.LWW, "unbundle_into_id IS NOT NULL, created_at, id"),
         Spec("recipe", "id", Kind.LWW, "created_at, id"),
         Spec("recipe_line", "id", Kind.LWW, "created_at, id"),
         Spec("purchase_order", "id", Kind.LWW, "created_at, id"),
@@ -208,28 +208,89 @@ class SyncEngine(
     }
 
     private fun applyRows(cs: Changeset): ApplyResult {
-        var applied = 0; var skipped = 0; var conflicts = 0; var maxTime = 0L
+        var applied = 0; var skipped = 0; var maxTime = 0L
+        val failed = ArrayList<FailedRow>()
         specs.forEach { spec ->
             cs.tables[spec.name]?.forEach { row ->
                 maxTime = maxOf(maxTime, (row["updated_at"] ?: row["created_at"] ?: row["at"]) as? Long ?: 0)
-                when (applyRow(spec, row, cs.fromDevice)) {
-                    Outcome.APPLIED -> applied++
-                    Outcome.SKIPPED -> skipped++
-                    Outcome.CONFLICT -> conflicts++
+                when (val r = applyRow(spec, row)) {
+                    RowOutcome.Applied -> applied++
+                    RowOutcome.Skipped -> skipped++
+                    is RowOutcome.Failed -> failed += FailedRow(spec, row, r.reason)
                 }
             }
         }
+        // Una fila puede fallar solo porque llegó antes que otra a la que apunta (p. ej. una caja antes
+        // que su producto suelto, o sus movimientos antes que la caja): se reintenta con el resto ya aplicado
+        val left = retryRows(failed) { applied++ }
+        left.forEach { f ->
+            db.syncQueries.insertConflict(newId(), f.spec.name, f.row[f.spec.key] as? String ?: "", f.reason, canonical(f.row), cs.fromDevice, clock())
+        }
+        // Y lo que falló en intercambios anteriores (si ahora ya se puede aplicar, se aplica)
+        applied += retryOpenConflicts()
         // Tablas desconocidas (de una versión más nueva de la app) se ignoran sin romper nada
         SyncClock.observe(maxTime)
         db.syncQueries.ensurePeer(cs.fromDevice)
         db.syncQueries.markReceived(cs.toSeq, clock(), cs.fromDevice)
-        return ApplyResult(applied, skipped, conflicts)
+        return ApplyResult(applied, skipped, left.size)
     }
 
-    private enum class Outcome { APPLIED, SKIPPED, CONFLICT }
+    private class FailedRow(val spec: Spec, val row: Map<String, Any?>, val reason: String)
 
-    private fun applyRow(spec: Spec, remote: Map<String, Any?>, fromDevice: String): Outcome {
-        val id = remote[spec.key] as? String ?: return Outcome.SKIPPED
+    /** Reintenta las filas que fallaron mientras alguna se pueda aplicar; devuelve las que siguen fallando. */
+    private fun retryRows(failed: List<FailedRow>, onApplied: () -> Unit): List<FailedRow> {
+        var pending = failed
+        while (pending.isNotEmpty()) {
+            val next = pending.mapNotNull { f ->
+                when (val r = applyRow(f.spec, f.row)) {
+                    is RowOutcome.Failed -> FailedRow(f.spec, f.row, r.reason)
+                    RowOutcome.Applied -> { onApplied(); null }
+                    RowOutcome.Skipped -> null
+                }
+            }
+            if (next.size == pending.size) return next
+            pending = next
+        }
+        return pending
+    }
+
+    /**
+     * Vuelve a intentar los cambios recibidos que no se pudieron aplicar (guardados en sync_conflict).
+     * Los que ya se aplican (o ya no hace falta aplicar) quedan resueltos. Devuelve cuántos se aplicaron.
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun retryOpenConflicts(): Int {
+        val open = db.syncQueries.openConflicts().executeAsList()
+        if (open.isEmpty()) return 0
+        val bySpec = specs.associateBy { it.name }
+        var items = open.mapNotNull { c ->
+            val spec = bySpec[c.table_name] ?: return@mapNotNull null
+            val row = runCatching { SyncJson.decode(c.payload) as Map<String, Any?> }.getOrNull() ?: return@mapNotNull null
+            Triple(c.id, spec, row)
+        }.sortedBy { specs.indexOf(it.second) }
+        var applied = 0
+        while (items.isNotEmpty()) {
+            val next = items.filter { (id, spec, row) ->
+                when (applyRow(spec, row)) {
+                    is RowOutcome.Failed -> true
+                    RowOutcome.Applied -> { applied++; db.syncQueries.resolveConflict(clock(), id); false }
+                    RowOutcome.Skipped -> { db.syncQueries.resolveConflict(clock(), id); false }
+                }
+            }
+            if (next.size == items.size) break
+            items = next
+        }
+        return applied
+    }
+
+    private sealed interface RowOutcome {
+        data object Applied : RowOutcome
+        data object Skipped : RowOutcome
+        data class Failed(val reason: String) : RowOutcome
+    }
+
+    private fun applyRow(spec: Spec, remote: Map<String, Any?>): RowOutcome {
+        val id = remote[spec.key] as? String ?: return RowOutcome.Skipped
         val local = readRows(spec, "${spec.key} = ?", listOf(id)).firstOrNull()
         val write = when {
             local == null -> true
@@ -238,19 +299,18 @@ class SyncEngine(
             spec.kind == Kind.DOCUMENT && rank(remote) != rank(local) -> rank(remote) > rank(local)
             else -> newer(remote, local)
         }
-        if (!write) return Outcome.SKIPPED
+        if (!write) return RowOutcome.Skipped
         // Cada fila en su propio punto de guardado: si falla, se deshace solo esa fila
         driver.execute(null, "SAVEPOINT sync_row", 0)
         return try {
             writeRow(spec, remote, exists = local != null)
             if (spec.name == "inventory_movement") applyStock(remote)
             driver.execute(null, "RELEASE sync_row", 0)
-            Outcome.APPLIED
+            RowOutcome.Applied
         } catch (e: Exception) {
             driver.execute(null, "ROLLBACK TO sync_row", 0)
             driver.execute(null, "RELEASE sync_row", 0)
-            db.syncQueries.insertConflict(newId(), spec.name, id, e.message ?: e::class.simpleName ?: "Error", canonical(remote), fromDevice, clock())
-            Outcome.CONFLICT
+            RowOutcome.Failed(e.message ?: e::class.simpleName ?: "Error")
         }
     }
 
@@ -366,6 +426,8 @@ class SyncEngine(
 
     private fun rowOrder(spec: Spec): Comparator<Map<String, Any?>> = when (spec.name) {
         "category" -> compareBy({ it["parent_id"] != null }, { it["created_at"] as? Long })
+        // Los productos sueltos antes que las cajas que se desagregan en ellos (la caja apunta al suelto)
+        "product" -> compareBy({ it["unbundle_into_id"] != null }, { it["created_at"] as? Long })
         "device" -> compareBy { it["number"] as? Long }
         "setting", "currency" -> compareBy { it[spec.key] as? String }
         "audit_log" -> compareBy { it["at"] as? Long }
