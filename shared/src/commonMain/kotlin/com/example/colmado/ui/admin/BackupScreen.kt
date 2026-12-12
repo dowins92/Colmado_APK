@@ -54,6 +54,8 @@ fun BackupScreen(session: Session, users: UserService, db: ColmadoDatabase, onBa
         notice?.let { Notice(it.first, it.second) }
         if (!backups.supported) Notice("Las copias de seguridad están disponibles en la app de Android.", true)
 
+        CloudCard(session, db, com.example.colmado.licensing.LocalLicenseAccess.current.license?.business)
+
         AdminCard {
             SectionTitle("Exportar", "Guarda todo el negocio en un archivo: productos, existencias, ventas, clientes, usuarios y ajustes.")
             ActionButton("Crear copia de seguridad", Modifier.fillMaxWidth(), color = ColmadoColors.Blue, enabled = backups.supported) {

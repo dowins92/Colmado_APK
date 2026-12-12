@@ -31,7 +31,7 @@ class PeerSync(
     fun guestFor(peer: FoundPeer): SyncGuest? {
         val secret = engine.syncSecret() ?: return null
         val invite = ShopInvite(null, null, listOf(peer.ip), peer.beacon.port, secret, peer.beacon.businessId, peer.beacon.hostDevice, null)
-        return SyncGuest(engine, deviceCode, invite, deviceName, transportFor(peer.ip, peer.beacon.port))
+        return SyncGuest(engine, deviceCode, invite, deviceName, transport = transportFor(peer.ip, peer.beacon.port))
     }
 
     /** Un intercambio con cada equipo del negocio encontrado. */

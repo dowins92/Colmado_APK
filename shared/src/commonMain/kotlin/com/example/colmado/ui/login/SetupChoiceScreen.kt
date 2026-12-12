@@ -191,7 +191,7 @@ private fun Step(n: Int, text: String) {
  * se teclea el PIN del administrador que hay en ella; luego la app se reinicia con esos datos.
  */
 @Composable
-fun RestoreFirstRunScreen(onBack: () -> Unit) {
+fun RestoreFirstRunScreen(onBack: () -> Unit, onCloud: (() -> Unit)? = null) {
     val backups = com.example.colmado.data.rememberDatabaseBackups()
     var picked by remember { mutableStateOf<com.example.colmado.data.BackupSummary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -237,6 +237,13 @@ fun RestoreFirstRunScreen(onBack: () -> Unit) {
             ) { Text("Restaurar esta copia", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
             Text("Elegir otra", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { picked = null })
         }
+        if (onCloud != null && com.example.colmado.data.CloudNet.supported) {
+            Text("¿El negocio estaba enlazado con Colmado en la nube?", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+            Box(
+                Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(ColmadoColors.Blue).clickable(onClick = onCloud),
+                contentAlignment = Alignment.Center,
+            ) { Text("Recuperar desde la nube", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+        }
         error?.let { Text(it, color = Color(0xFFD93025), fontSize = 14.sp, textAlign = TextAlign.Center) }
         Text("Volver", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(10.dp))
     }
@@ -248,5 +255,93 @@ fun RestoreFirstRunScreen(onBack: () -> Unit) {
     ) {
         askPin = false
         backups.restorePicked().onFailure { error = it.message ?: "No se pudo restaurar" }
+    }
+}
+
+/**
+ * «Recuperar desde la nube» en el primer inicio: la dueña entra con su cuenta, elige el negocio y
+ * la copia (o cómo está ahora en la nube) y el equipo recibe todo el negocio. Después se entra con el PIN.
+ */
+@Composable
+fun CloudRestoreScreen(db: com.example.colmado.db.ColmadoDatabase, onRestored: () -> Unit, onBack: () -> Unit) {
+    val cloud = com.example.colmado.ui.admin.rememberCloudService(db, null)
+    var url by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf<String?>(null) }
+    var businesses by remember { mutableStateOf<List<com.example.colmado.data.CloudBusiness>>(emptyList()) }
+    var business by remember { mutableStateOf<com.example.colmado.data.CloudBusiness?>(null) }
+    var copies by remember { mutableStateOf<List<com.example.colmado.data.CloudBackup>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val bg = com.example.colmado.data.CloudNet::background
+
+    fun choose(b: com.example.colmado.data.CloudBusiness) {
+        business = b; copies = null; busy = true; error = null
+        bg { try { copies = cloud.backups(url, token!!, b.id) } catch (e: Exception) { error = e.message }; busy = false }
+    }
+
+    fun restore(backupId: String?) {
+        val b = business ?: return
+        busy = true; error = null
+        bg {
+            val r = try { cloud.restore(url, token!!, b.id, backupId) } catch (e: Exception) { com.example.colmado.data.ApplyResult(0, 0, 0, e.message) }
+            busy = false
+            if (r.ok) onRestored() else error = r.error ?: "No se pudo recuperar el negocio"
+        }
+    }
+
+    PlatformBackHandler(onBack = onBack)
+    SetupScaffold("Recuperar desde la nube", "Tu negocio, tal como lo guardó Colmado en la nube") {
+        when {
+            token == null -> {
+                Step(1, "Entra con el correo y la contraseña de la cuenta con la que enlazaste el negocio.")
+                com.example.colmado.ui.admin.CloudLinkForm(initialUrl = "", busy = busy, actionLabel = "Entrar", allowCreate = false) { u, email, pass, _ ->
+                    busy = true; error = null
+                    bg {
+                        try {
+                            val t = cloud.login(u, email, pass, createAccount = false)
+                            val list = cloud.businesses(u, t)
+                            url = u; businesses = list; token = t
+                            if (list.size == 1) choose(list.single()) else busy = false
+                            if (list.isEmpty()) error = "Esta cuenta no tiene negocios enlazados con la nube"
+                        } catch (e: Exception) {
+                            error = e.message; busy = false
+                        }
+                    }
+                }
+            }
+            business == null -> {
+                Step(2, "Elige el negocio.")
+                businesses.forEach { b ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).clickable { choose(b) }.padding(16.dp)) {
+                        Text(b.name, color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("${b.devices} equipos", color = Muted, fontSize = 14.sp)
+                    }
+                }
+            }
+            else -> {
+                val b = business!!
+                Text(b.name, color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                Step(3, "Elige desde dónde recuperarlo. Lo normal es cómo está ahora en la nube; una copia de un día anterior sirve si después se borraron datos por error.")
+                Box(
+                    Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(if (busy) ColmadoColors.Blue.copy(alpha = 0.4f) else ColmadoColors.Blue)
+                        .clickable(enabled = !busy) { restore(null) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (busy) "Recuperando…" else "Recuperar cómo está ahora", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) }
+                val list = copies
+                if (list == null && busy) CircularProgressIndicator(color = ColmadoColors.Blue)
+                if (!list.isNullOrEmpty()) {
+                    Text("O una copia guardada:", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    list.take(15).forEach { c ->
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).clickable(enabled = !busy) { restore(c.id) }.padding(16.dp)) {
+                            Text(com.example.colmado.platform.formatDateTime(c.atMillis), color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text((if (c.daily) "Copia diaria" else "Copia manual") + " · ${c.rows} registros", color = Muted, fontSize = 14.sp)
+                        }
+                    }
+                }
+                if (businesses.size > 1) Text("Elegir otro negocio", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { business = null; copies = null })
+            }
+        }
+        error?.let { Text(it, color = Color(0xFFD93025), fontSize = 14.sp, textAlign = TextAlign.Center) }
+        Text("Volver", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(10.dp))
     }
 }

@@ -56,7 +56,7 @@ enum class AdminSection(val title: String, val description: String, val icon: Ad
     License("Licencia", "Licencia y dispositivo", AdminIcon.License),
     Audit("Auditoría", "Quién hizo qué y cuándo", AdminIcon.Audit),
     WarehouseConfig("Config. de almacén", "Unidades, categorías y reglas", AdminIcon.WarehouseConfig),
-    Backup("Copia de seguridad", "Exportar y restaurar los datos", AdminIcon.Backup),
+    Backup("Copia de seguridad", "Copias, restaurar y nube", AdminIcon.Backup),
     Reset("Reiniciar la app", "Borrar todo y empezar de cero", AdminIcon.Reset),
 }
 

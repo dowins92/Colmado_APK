@@ -146,7 +146,7 @@ private val BackStackSaver = listSaver<List<Screen>, String>(
     restore = { routes -> routes.map(Screen::fromRoute) },
 )
 
-private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinBusiness, RestoreBackup, AdminSetup, Login, Main }
+private enum class AppStage { Splash, Activation, ClockError, SetupChoice, JoinBusiness, RestoreBackup, CloudRestore, AdminSetup, Login, Main }
 
 /** En el PC (escritorio) la app se muestra con menú lateral fijo en lugar de las pantallas del móvil. */
 val LocalDesktopShell = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -220,7 +220,13 @@ fun App(desktop: Boolean = false) = CompositionLocalProvider(LocalDesktopShell p
                         onFromScratch = { stage = AppStage.AdminSetup },
                         onRestore = { stage = AppStage.RestoreBackup },
                     )
-                    AppStage.RestoreBackup -> RestoreFirstRunScreen(onBack = { stage = AppStage.SetupChoice })
+                    AppStage.RestoreBackup -> RestoreFirstRunScreen(onBack = { stage = AppStage.SetupChoice }, onCloud = { stage = AppStage.CloudRestore })
+                    AppStage.CloudRestore -> com.example.colmado.ui.login.CloudRestoreScreen(
+                        db = db,
+                        // Ya están los usuarios del negocio: se entra con el PIN
+                        onRestored = { refresh(); stage = stageFor(licenseState) },
+                        onBack = { stage = AppStage.RestoreBackup },
+                    )
                     AppStage.JoinBusiness -> JoinBusinessScreen(
                         guest = rememberShopGuest(),
                         // Ya hay usuarios (los de la dueña): la vendedora entra con su PIN
@@ -252,6 +258,7 @@ fun App(desktop: Boolean = false) = CompositionLocalProvider(LocalDesktopShell p
                         shopLink = rememberShopGuest()?.takeIf { it.isShopGuestDevice }?.let { g -> { com.example.colmado.ui.components.ShopLinkCard(g) } },
                     )
                     AppStage.Main -> if (session != null) {
+                        com.example.colmado.ui.admin.CloudAutoSync(db, session)
                         AppNavigation(
                             session = session,
                             users = users,

@@ -191,12 +191,14 @@ class SyncGuest(
     private val invite: ShopInvite,
     /** Nombre con el que este equipo se registra en los demás (si aún no lo conocen). */
     private val deviceName: String? = null,
+    /** Datos que viajan en cada mensaje (p. ej. la licencia del equipo, que pide la nube). */
+    private val extra: Map<String, Any?> = emptyMap(),
     private val transport: (op: String, body: ByteArray) -> ByteArray,
 ) {
     private val key = SyncProtocol.keyFor(invite.token)
 
     private fun call(op: String, payload: Map<String, Any?>): Map<String, Any?> {
-        val response = SyncProtocol.open(key, transport(op, SyncProtocol.seal(key, payload + ("device" to deviceCode))))
+        val response = SyncProtocol.open(key, transport(op, SyncProtocol.seal(key, extra + payload + ("device" to deviceCode))))
         (response["error"] as? String)?.let { throw SyncRemoteException(it) }
         return response
     }
