@@ -89,6 +89,12 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
     val surcharge by derivedStateOf { if (transferPart > 0) store?.transferSurcharge(transferPart) ?: 0 else 0L }
     val surchargePct: String get() = store?.surchargeBp()?.let { bp -> (bp / 100).toString() + (bp % 100).takeIf { it > 0 }?.let { ",${it.toString().padStart(2, '0').trimEnd('0')}" }.orEmpty() } ?: "0"
     val total by derivedStateOf { goods + surcharge }
+
+    /** Lo que el cliente debe transferir, con el recargo (transferencia o la parte de un pago mixto). */
+    val transferAmount by derivedStateOf { if (transferPart > 0) transferPart + surcharge else 0L }
+
+    /** Pago mixto con más efectivo que el importe de la compra. */
+    val cashExceeds by derivedStateOf { payment == PaymentMethod.Mixto && (received ?: 0) > goods }
     val itemCount by derivedStateOf { cart.sumOf { it.qty } }
 
     /** Cambio a devolver (efectivo) o lo que se paga por transferencia, con recargo (mixto). */

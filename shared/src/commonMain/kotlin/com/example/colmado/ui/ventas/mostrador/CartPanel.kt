@@ -290,22 +290,19 @@ private fun CashInput(vm: MostradorViewModel) {
             ),
             modifier = Modifier.weight(1f),
         )
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(110.dp)) {
+        if (vm.payment != PaymentMethod.Mixto) Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(110.dp)) {
             val change = vm.change
-            if (vm.payment == PaymentMethod.Mixto) {
-                Text("Transferencia", color = Muted, fontSize = 12.sp)
-                Text(change?.takeIf { it >= 0 }?.money() ?: "—", color = ColmadoColors.NavyText, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-            } else {
-                Text(if (change != null && change < 0) "Falta" else "Cambio", color = Muted, fontSize = 12.sp)
-                Text(
-                    change?.let { if (it < 0) (-it).money() else it.money() } ?: "—",
-                    color = if (change != null && change < 0) Danger else Success,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-            }
+            Text(if (change != null && change < 0) "Falta" else "Cambio", color = Muted, fontSize = 12.sp)
+            Text(
+                change?.let { if (it < 0) (-it).money() else it.money() } ?: "—",
+                color = if (change != null && change < 0) Danger else Success,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
         }
     }
+    // Pago mixto: lo que falta lo paga el cliente por transferencia (con el recargo), bien visible
+    if (vm.payment == PaymentMethod.Mixto) TransferDue(vm)
     // Atajos de importe
     if (vm.payment == PaymentMethod.Efectivo && vm.total > 0) {
         val total = vm.total
@@ -321,6 +318,34 @@ private fun CashInput(vm: MostradorViewModel) {
     }
 }
 
+/** Recuadro con lo que el cliente debe transferir en un pago mixto. */
+@Composable
+private fun TransferDue(vm: MostradorViewModel) {
+    if (vm.cashExceeds) {
+        Text(
+            "El efectivo no puede pasar de ${vm.goods.money()}. Si paga todo en efectivo, elige Efectivo.",
+            color = Danger, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Danger.copy(alpha = 0.08f)).padding(10.dp),
+        )
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ColmadoColors.Blue.copy(alpha = 0.08f))
+            .border(1.5.dp, ColmadoColors.Blue.copy(alpha = 0.35f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("A pagar por transferencia", color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (vm.surcharge > 0) "Incluye recargo de ${vm.surcharge.money()} (${vm.surchargePct} %)"
+                else if (vm.received == null) "Escribe la parte en efectivo" else "Sin recargo",
+                color = Muted, fontSize = 12.sp,
+            )
+        }
+        Text(vm.transferAmount.money(), color = ColmadoColors.Blue, fontSize = 22.sp, fontWeight = FontWeight.Black)
+    }
+}
+
 /** Comprobante obligatorio de la transferencia: el código que le llegó al cliente y su teléfono. */
 @Composable
 private fun TransferProofInput(vm: MostradorViewModel) {
@@ -331,7 +356,7 @@ private fun TransferProofInput(vm: MostradorViewModel) {
         unfocusedBorderColor = Color(0xFFD5DFEF),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Datos de la transferencia (obligatorios)", color = ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Datos de la transferencia de ${vm.transferAmount.money()} (obligatorios)", color = ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = vm.transferCodeText,

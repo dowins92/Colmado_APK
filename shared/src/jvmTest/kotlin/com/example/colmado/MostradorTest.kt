@@ -121,6 +121,23 @@ class MostradorTest {
     }
 
     @Test
+    fun mixtoMuestraLoQueSePagaPorTransferencia() {
+        val pan = vm.products.first { it.name == "Pan de agua" }
+        repeat(4) { vm.add(pan) } // 200
+        vm.payment = PaymentMethod.Mixto
+        // Sin escribir aún el efectivo, todo va por transferencia
+        assertEquals(20_000 + vm.surcharge, vm.transferAmount)
+        vm.receivedText = "150"
+        assertEquals(5_000 + vm.surcharge, vm.transferAmount)
+        assertFalse(vm.cashExceeds)
+        vm.receivedText = "250"
+        assertTrue(vm.cashExceeds)
+        assertFalse(vm.canCharge)
+        vm.payment = PaymentMethod.Efectivo
+        assertEquals(0, vm.transferAmount)
+    }
+
+    @Test
     fun noSeVendeMasDeLoQueHay() {
         val frijoles = vm.products.first { it.name == "Frijoles negros" } // 4 en el área
         repeat(6) { vm.add(frijoles) }
