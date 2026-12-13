@@ -47,13 +47,14 @@ class CurrencyPurchaseTest {
         val usd = purchases.buyable().single()
         assertEquals(980_000_000, usd.rateMicro)
 
+        db.cashQueries.open("caja1", area, admin, 1, 10_000_000, 1, 1, device) // fondo de 100 000 CUP
         // 100 USD a 980 → se pagan 98 000 CUP de la caja
         val r = purchases.buy("USD", 10_000, usd.rateMicro, admin, area)
         assertIs<Result.Done>(r)
         assertEquals(9_800_000, r.baseCents)
         val row = db.currencyPurchasesQueries.selectById(r.id).executeAsOne()
         assertEquals(980_000_000, row.rate_micro) // queda guardada la tasa usada
-        assertEquals(null, row.cash_session_id) // no había caja abierta
+        assertEquals("caja1", row.cash_session_id)
     }
 
     @Test
@@ -62,6 +63,7 @@ class CurrencyPurchaseTest {
         currencies.add("EUR", "Euro", "€", admin)
         currencies.setRate("USD", Rates.parse("980")!!, admin)
         currencies.setRate("EUR", Rates.parse("1050")!!, admin)
+        db.cashQueries.open("caja1", area, admin, 1, 20_000_000, 1, 1, device)
         purchases.buy("USD", 10_000, 980_000_000, admin, area)
         purchases.buy("USD", 5_000, 980_000_000, admin, area)
         purchases.buy("EUR", 2_000, 1_050_000_000, admin, area)
@@ -94,6 +96,29 @@ class CurrencyPurchaseTest {
         purchases.buy("USD", 2_000, 980_000_000, admin, area) // 20 USD → 19 600 CUP
         assertEquals(1_960_000, purchases.cashPaidOutOf("caja1"))
         assertEquals("caja1", db.currencyPurchasesQueries.recentAt(area, 1).executeAsOne().cash_session_id)
+    }
+
+    @Test
+    fun noSeCompraMasDeLoQueHayEnLaCaja() {
+        currencies.add("USD", "Dólar", "US$", admin)
+        currencies.setRate("USD", Rates.parse("980")!!, admin)
+        // Con la caja cerrada no se compra
+        val closed = purchases.buy("USD", 1_000, 980_000_000, admin, area)
+        assertIs<Result.Error>(closed)
+        assertTrue(closed.message.contains("cerrada"))
+        assertEquals(null, purchases.cashAvailable(area))
+
+        db.cashQueries.open("caja1", area, admin, 1, 1_000_000, 1, 1, device) // fondo de 10 000 CUP
+        assertEquals(1_000_000, purchases.cashAvailable(area))
+        // 20 USD = 19 600 CUP: no alcanza
+        val tooMuch = purchases.buy("USD", 2_000, 980_000_000, admin, area)
+        assertIs<Result.Error>(tooMuch)
+        assertTrue(tooMuch.message.contains("no alcanza"), tooMuch.message)
+        assertEquals(0, db.currencyPurchasesQueries.recentAt(area, 10).executeAsList().size)
+        // 10 USD = 9 800 CUP: sí; quedan 200 CUP y ya no alcanza para otro dólar
+        assertIs<Result.Done>(purchases.buy("USD", 1_000, 980_000_000, admin, area))
+        assertEquals(20_000, purchases.cashAvailable(area))
+        assertIs<Result.Error>(purchases.buy("USD", 100, 980_000_000, admin, area))
     }
 
     @Test

@@ -21,6 +21,13 @@ class CurrencyPurchaseService(
         .filter { it.is_base == 0L }
         .mapNotNull { c -> currencies.currentRate(c.code)?.let { BuyableCurrency(c, it) } }
 
+    /**
+     * Efectivo en moneda base que hay ahora en la caja abierta de [locationId] (lo que debe haber según
+     * el arqueo), o null si la caja está cerrada. Con él se paga la divisa: no se puede pagar más.
+     */
+    fun cashAvailable(locationId: String): Long? =
+        db.cashQueries.openAt(locationId).executeAsOneOrNull()?.let { CashService(db, deviceCode, clock).summary(it.id)?.expectedCents }
+
     /** Efectivo en moneda base a pagar por [amountCents] de la divisa (redondeo al céntimo más cercano). */
     fun payout(amountCents: Long, rateMicro: Long): Long = Rates.toBase(amountCents, rateMicro)
 
@@ -44,15 +51,24 @@ class CurrencyPurchaseService(
         if (base <= 0) return Result.Error("La cantidad es demasiado pequeña")
         val now = clock()
         val id = newId()
-        db.transaction {
+        val baseCode = currencies.base()?.code ?: ""
+        val failure = db.transactionWithResult {
+            // Se paga con el efectivo de la caja del área: tiene que estar abierta y tener bastante
             val cashSession = db.cashQueries.openAt(locationId).executeAsOneOrNull()?.id
+                ?: return@transactionWithResult "La caja de esta área está cerrada. Ábrela para comprar divisas."
+            val available = CashService(db, deviceCode, clock).summary(cashSession)?.expectedCents ?: 0
+            if (base > available) {
+                return@transactionWithResult "En la caja hay ${available.coerceAtLeast(0).plain()} $baseCode en efectivo: no alcanza para pagar ${base.plain()} $baseCode. Compra una cantidad menor."
+            }
             db.currencyPurchasesQueries.insert(id, locationId, cashSession, userId, code, amountCents, buyable.rateMicro, base, now, now, deviceCode)
             db.auditQueries.insert(
                 newId(), now, userId, "CURRENCY_BOUGHT", "currency_purchase", id,
                 "${amountCents.plain()} $code × ${Rates.format(buyable.rateMicro)} = ${base.plain()} ${currencies.base()?.code ?: ""}".trim(),
                 deviceCode,
             )
+            null
         }
+        failure?.let { return Result.Error(it) }
         return Result.Done(id, base)
     }
 

@@ -66,6 +66,9 @@ fun BuyCurrencyDialog(
     val current = buyable.firstOrNull { it.currency.code == selected }
     val amount = parseMoney(amountText)?.takeIf { it > 0 }
     val payout = if (current != null && amount != null) service.payout(amount, current.rateMicro) else null
+    // Efectivo que hay en la caja del área (null: caja cerrada): no se puede pagar más
+    val cash = remember(done) { service.cashAvailable(locationId) }
+    val notEnough = payout != null && (cash == null || payout > cash)
 
     if (done != null) {
         AlertDialog(
@@ -152,12 +155,18 @@ fun BuyCurrencyDialog(
                     )
                     Text("Sale de la caja y se resta de la recaudación", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
                 }
+                Text(
+                    if (cash == null) "La caja de esta área está cerrada: ábrela para comprar divisas."
+                    else "Efectivo en caja: ${cash.coerceAtLeast(0).amount()} $baseCode",
+                    color = if (cash == null || notEnough) Danger else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                )
+                if (cash != null && notEnough) Text("No hay efectivo suficiente en la caja para pagar esta compra.", color = Danger, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 if (readOnly) Text("Licencia vencida: modo solo lectura.", color = Danger, fontSize = 13.sp)
                 error?.let { Text(it, color = Danger, fontSize = 13.sp) }
             }
         },
         confirmButton = {
-            if (buyable.isNotEmpty()) PillButton("Confirmar compra", ColmadoColors.Orange, enabled = payout != null && !readOnly) {
+            if (buyable.isNotEmpty()) PillButton("Confirmar compra", ColmadoColors.Orange, enabled = payout != null && !notEnough && !readOnly) {
                 val c = current ?: return@PillButton
                 when (val r = service.buy(c.currency.code, amount!!, c.rateMicro, userId, locationId)) {
                     is CurrencyPurchaseService.Result.Done -> done = r.baseCents
