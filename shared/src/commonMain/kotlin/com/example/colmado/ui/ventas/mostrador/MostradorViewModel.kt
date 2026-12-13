@@ -1,5 +1,6 @@
 package com.example.colmado.ui.ventas.mostrador
 
+import com.example.colmado.data.Qty
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -76,14 +77,15 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         }
     }
 
-    /** Comprobante de la transferencia (obligatorio): código que da el banco y teléfono de quien transfirió. */
+    /** Comprobante de la transferencia (opcional): código que da el banco y teléfono de quien transfirió. */
     var transferCodeText by mutableStateOf("")
     var transferPhoneText by mutableStateOf("")
 
     /** ¿Hay una parte pagada por transferencia? Entonces se piden su código y el teléfono. */
     val needsTransferProof by derivedStateOf { transferPart > 0 }
-    val transferCodeOk by derivedStateOf { com.example.colmado.data.TransferProof.code(transferCodeText) != null }
-    val transferPhoneOk by derivedStateOf { com.example.colmado.data.TransferProof.phone(transferPhoneText) != null }
+    // Opcionales: vacíos valen; si se escriben, deben ser válidos
+    val transferCodeOk by derivedStateOf { transferCodeText.isBlank() || com.example.colmado.data.TransferProof.code(transferCodeText) != null }
+    val transferPhoneOk by derivedStateOf { transferPhoneText.isBlank() || com.example.colmado.data.TransferProof.phone(transferPhoneText) != null }
 
     /** Recargo por pagar con transferencia: lo paga el cliente y se suma al total. */
     val surcharge by derivedStateOf { if (transferPart > 0) store?.transferSurcharge(transferPart) ?: 0 else 0L }
@@ -95,7 +97,8 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
 
     /** Pago mixto con más efectivo que el importe de la compra. */
     val cashExceeds by derivedStateOf { payment == PaymentMethod.Mixto && (received ?: 0) > goods }
-    val itemCount by derivedStateOf { cart.sumOf { it.qty } }
+    /** Productos distintos en la venta. */
+    val itemCount by derivedStateOf { cart.size }
 
     /** Cambio a devolver (efectivo) o lo que se paga por transferencia, con recargo (mixto). */
     val change by derivedStateOf {
@@ -137,7 +140,8 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
 
     private fun allowsNegative() = store?.allowsNegativeStock() == true
 
-    fun qtyOf(product: Product) = cart.firstOrNull { it.product.id == product.id }?.qty ?: 0
+    /** Cantidad del producto en la venta, en milésimas. */
+    fun qtyOf(product: Product): Long = cart.firstOrNull { it.product.id == product.id }?.qtyMilli ?: 0
 
     /** Un toque en la tarjeta agrega una unidad, respetando las existencias del área. */
     fun add(product: Product) {
@@ -147,14 +151,30 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
             return
         }
         val i = cart.indexOfFirst { it.product.id == product.id }
-        val inCart = if (i < 0) 0 else cart[i].qty
-        if (inCart >= product.stock && !allowsNegative()) {
+        val inCart = if (i < 0) 0L else cart[i].qtyMilli
+        if (inCart + Qty.ONE > product.stockMilli && !allowsNegative()) {
             // Sin sueltos: si en el área queda una caja de la que salen, se ofrece desagregarla
             store?.unbundleOffer(product.id)?.let { unbundleOffer = product to it; return }
-            message = if (product.soldOut) "${product.name} está agotado" else "Solo hay ${product.stock} ${product.unit} de ${product.name}"
+            message = if (product.soldOut) "${product.name} está agotado" else "Solo hay ${product.stockText} ${product.unit} de ${product.name}"
             return
         }
-        if (i < 0) cart.add(CartLine(product, 1)) else cart[i] = cart[i].copy(qty = cart[i].qty + 1)
+        if (i < 0) cart.add(CartLine(product, Qty.ONE)) else cart[i] = cart[i].copy(qtyMilli = cart[i].qtyMilli + Qty.ONE)
+    }
+
+    /**
+     * Cantidad escrita a mano (p. ej. 1,5 lb o 120 unidades). No pasa de lo que hay en el área, salvo que
+     * se permita vender sin existencias. Devuelve la cantidad que quedó en la venta.
+     */
+    fun setQty(product: Product, qtyMilli: Long): Long {
+        val i = cart.indexOfFirst { it.product.id == product.id }
+        if (i < 0 || qtyMilli <= 0) return qtyOf(product)
+        val allowed = if (allowsNegative() || qtyMilli <= product.stockMilli) qtyMilli else {
+            message = "Solo hay ${product.stockText} ${product.unit} de ${product.name}"
+            product.stockMilli
+        }
+        if (allowed <= 0) return qtyOf(product)
+        cart[i] = cart[i].copy(qtyMilli = allowed)
+        return allowed
     }
 
     /** Desagrega una caja en el área y añade el suelto a la venta. */
@@ -173,12 +193,12 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         }
     }
 
-    fun canIncrease(line: CartLine) = line.qty < line.product.stock || allowsNegative()
+    fun canIncrease(line: CartLine) = line.qtyMilli + Qty.ONE <= line.product.stockMilli || allowsNegative()
 
     fun decrement(product: Product) {
         val i = cart.indexOfFirst { it.product.id == product.id }
         if (i < 0) return
-        if (cart[i].qty <= 1) cart.removeAt(i) else cart[i] = cart[i].copy(qty = cart[i].qty - 1)
+        if (cart[i].qtyMilli <= Qty.ONE) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = cart[i].qtyMilli - Qty.ONE)
     }
 
     fun remove(product: Product) {
@@ -217,7 +237,7 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         val before = qtyOf(product)
         add(product)
         if (qtyOf(product) == before) return false // agotado: se avisa y se para
-        message = "${product.name} · ${qtyOf(product)} en la venta"
+        message = "${product.name} · ${com.example.colmado.data.Quantities.format(qtyOf(product))} en la venta"
         return true
     }
 

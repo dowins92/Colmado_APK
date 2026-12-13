@@ -48,7 +48,7 @@ class MostradorTest {
     @Test
     fun elCatalogoSaleDeLaBaseConLasExistenciasDelArea() {
         val refresco = vm.products.first { it.name.startsWith("Refresco") }
-        assertEquals(24, refresco.stock)
+        assertEquals(24_000, refresco.stockMilli)
         assertEquals(35_000, refresco.priceCents)
         assertTrue(vm.products.none { it.name == "Malta lata" }) // nunca llegó al área: no aparece
         assertTrue(vm.categories.any { it.second == "Bebidas" })
@@ -65,7 +65,7 @@ class MostradorTest {
         assertEquals(105_000, sale.totalCents)
         assertEquals(95_000, sale.changeCents)
         assertEquals(Qty.units(21), ops.stockOf(refresco.id, area))
-        assertEquals(21, vm.products.first { it.id == refresco.id }.stock) // el catálogo se recarga
+        assertEquals(21_000, vm.products.first { it.id == refresco.id }.stockMilli) // el catálogo se recarga
         assertTrue(vm.cart.isEmpty())
     }
 
@@ -77,9 +77,9 @@ class MostradorTest {
         vm.payment = PaymentMethod.Transferencia
         assertEquals(2_000, vm.surcharge)
         assertEquals(22_000, vm.total)
-        // Sin el código del banco y el teléfono no se puede cobrar
+        // El código del banco y el teléfono son opcionales; si se escriben, deben ser válidos
         assertTrue(vm.needsTransferProof)
-        assertFalse(vm.canCharge)
+        assertTrue(vm.canCharge)
         vm.transferCodeText = "tm 12345678"
         vm.transferPhoneText = "1234"
         assertFalse(vm.canCharge) // teléfono no válido
@@ -117,7 +117,7 @@ class MostradorTest {
         assertFalse(vm.needsTransferProof) // todo en efectivo
         vm.receivedText = "100"
         assertTrue(vm.needsTransferProof)
-        assertFalse(vm.canCharge)
+        assertTrue(vm.canCharge) // los datos de la transferencia son opcionales
     }
 
     @Test
@@ -141,7 +141,7 @@ class MostradorTest {
     fun noSeVendeMasDeLoQueHay() {
         val frijoles = vm.products.first { it.name == "Frijoles negros" } // 4 en el área
         repeat(6) { vm.add(frijoles) }
-        assertEquals(4, vm.cart.single().qty)
+        assertEquals(4_000, vm.cart.single().qtyMilli)
         assertNotNull(vm.message)
         // La malta llega al área y se agota: aparece como agotada y no se puede vender
         val maltaId = ProductService(db, device).all().first { it.name == "Malta lata" }.id

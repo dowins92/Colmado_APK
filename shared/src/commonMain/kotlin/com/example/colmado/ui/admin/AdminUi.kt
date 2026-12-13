@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,6 +116,8 @@ internal fun Field(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        // Los buscadores se limpian de un toque
+        trailingIcon = if (label.startsWith("Buscar") && value.isNotEmpty()) ({ ClearButton { onChange("") } }) else null,
         singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
@@ -127,6 +131,15 @@ internal fun Field(
         ),
         modifier = modifier,
     )
+}
+
+/** Botón «✕» para vaciar un buscador. */
+@Composable
+internal fun ClearButton(onClear: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(CircleShape).background(Color(0xFFEEF1F6)).clickable(onClick = onClear),
+        contentAlignment = Alignment.Center,
+    ) { Text("✕", color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** Mensaje de resultado (verde) o error (rojo). */

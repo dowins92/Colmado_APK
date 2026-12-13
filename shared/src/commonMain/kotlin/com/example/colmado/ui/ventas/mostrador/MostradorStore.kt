@@ -72,10 +72,10 @@ class MostradorStore(
             val (shape, color) = productArt(p.image_path, categoryName)
             Product(
                 id = p.id, name = p.name, unit = units[p.unit_id]?.abbreviation ?: "und.",
-                priceCents = p.price_cents, stock = (p.qty_milli / Qty.ONE).toInt(),
+                priceCents = p.price_cents, stockMilli = p.qty_milli,
                 categoryId = p.category_id, categoryName = categoryName,
                 barcode = p.barcode ?: "", favorite = p.favorite == 1L, shape = shape, color = color,
-                costCents = p.cost_cents, minStock = (p.min_stock_milli / Qty.ONE).toInt(),
+                costCents = p.cost_cents, minStockMilli = p.min_stock_milli, decimals = units[p.unit_id]?.allows_decimals == 1L,
             )
         }
     }
@@ -88,7 +88,7 @@ class MostradorStore(
         }
         val input = DocumentInput(
             type = DocumentType.SALE, userId = userId,
-            lines = lines.map { LineInput(it.product.id, Qty.units(it.qty), unitPriceCents = it.product.priceCents, unitCostCents = it.product.costCents) },
+            lines = lines.map { LineInput(it.product.id, it.qtyMilli, unitPriceCents = it.product.priceCents, unitCostCents = it.product.costCents) },
             fromLocationId = locationId, discountCents = discountCents, payments = payments,
             partyId = customerId, cashSessionId = session.id,
         )

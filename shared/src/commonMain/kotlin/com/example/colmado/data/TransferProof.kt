@@ -5,7 +5,7 @@ import com.example.colmado.db.ColmadoDatabase
 /**
  * Comprobante de un pago por transferencia: el código que da la aplicación del banco
  * (Transfermóvil, EnZona…) a quien transfiere y el teléfono desde el que transfirió.
- * Los dos son obligatorios, para poder comprobar cada cobro con el banco.
+ * Los dos son opcionales; si se escriben, se comprueban (formato y que el código no se haya cobrado antes).
  */
 object TransferProof {
     /** Código limpio (sin espacios, en mayúsculas), o null si no parece un código válido. */
@@ -21,12 +21,11 @@ object TransferProof {
         return d.takeIf { it.length == 8 && (it[0] == '5' || it[0] == '6') }
     }
 
-    /** Error a mostrar si faltan los datos o el código ya se cobró; null si todo está bien. */
+    /** Error a mostrar si un dato escrito no es válido o el código ya se cobró; null si todo está bien (también si no se escribió nada). */
     fun check(db: ColmadoDatabase, code: String?, phone: String?): String? {
-        if (code.isNullOrBlank()) return "Escribe el código de la transferencia que le llegó al cliente"
+        if (!phone.isNullOrBlank()) phone(phone) ?: return "El teléfono debe ser un móvil de 8 cifras (5xxxxxxx)"
+        if (code.isNullOrBlank()) return null
         val c = code(code) ?: return "El código de la transferencia no es válido"
-        if (phone.isNullOrBlank()) return "Escribe el teléfono desde el que se hizo la transferencia"
-        phone(phone) ?: return "El teléfono debe ser un móvil de 8 cifras (5xxxxxxx)"
         if (db.documentsQueries.transferCodeUsed(c).executeAsOne() > 0) return "Esa transferencia ($c) ya se cobró antes"
         return null
     }

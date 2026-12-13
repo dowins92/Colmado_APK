@@ -4,13 +4,13 @@ import androidx.compose.ui.graphics.Color
 import com.example.colmado.ui.components.ProductShape
 import kotlin.math.roundToLong
 
-/** Producto a la venta en el área (importes en céntimos; existencias en unidades enteras). */
+/** Producto a la venta en el área (importes en céntimos; existencias en milésimas de su unidad). */
 data class Product(
     val id: String,
     val name: String,
     val unit: String,
     val priceCents: Long,
-    val stock: Int,
+    val stockMilli: Long,
     val categoryId: String?,
     val categoryName: String?,
     val barcode: String,
@@ -18,14 +18,20 @@ data class Product(
     val shape: ProductShape,
     val color: Color,
     val costCents: Long = 0,
-    val minStock: Int = 5,
+    val minStockMilli: Long = 5_000,
+    /** La unidad admite decimales (kg, lb, L…): se puede vender 1,5. */
+    val decimals: Boolean = false,
 ) {
-    val lowStock get() = stock in 1..maxOf(minStock, 1)
-    val soldOut get() = stock <= 0
+    val lowStock get() = stockMilli in 1..maxOf(minStockMilli, 1_000)
+    val soldOut get() = stockMilli <= 0
+    /** Existencia para mostrar: «24», «3,5». */
+    val stockText: String get() = com.example.colmado.data.Quantities.format(stockMilli)
 }
 
-data class CartLine(val product: Product, val qty: Int) {
-    val totalCents get() = product.priceCents * qty
+/** Una línea de la venta: la cantidad en milésimas de la unidad (1,5 lb = 1500). */
+data class CartLine(val product: Product, val qtyMilli: Long) {
+    val totalCents get() = product.priceCents * qtyMilli / 1_000
+    val qtyText: String get() = com.example.colmado.data.Quantities.format(qtyMilli)
 }
 
 enum class PaymentMethod(val label: String) {
@@ -39,7 +45,7 @@ enum class PaymentMethod(val label: String) {
 /** Venta suspendida para atender a otro cliente. */
 data class SuspendedSale(val id: Int, val lines: List<CartLine>, val discountPct: Int) {
     val totalCents get() = lines.sumOf { it.totalCents } * (100 - discountPct) / 100
-    val items get() = lines.sumOf { it.qty }
+    val items get() = lines.size
 }
 
 /** Resultado de un cobro, para mostrar el comprobante. [number] es el del documento (VEN-02-0001). */
@@ -85,7 +91,7 @@ fun CompletedSale.receipt(business: String?, area: String, seller: String?, date
         number = number,
         date = date,
         headerLines = listOfNotNull(area, seller?.let { "Atendió: $it" }, customerName?.let { "Cliente: $it" }),
-        items = lines.map { l -> com.example.colmado.data.ReceiptItem(l.product.name, "${l.qty} ${l.product.unit} × ${m(l.product.priceCents)}", m(l.totalCents)) },
+        items = lines.map { l -> com.example.colmado.data.ReceiptItem(l.product.name, "${l.qtyText} ${l.product.unit} × ${m(l.product.priceCents)}", m(l.totalCents)) },
         rows = buildList {
             if (discountCents > 0) add(com.example.colmado.data.ReceiptRow("Descuento", "-" + m(discountCents)))
             if (surchargeCents > 0) add(com.example.colmado.data.ReceiptRow("Recargo transferencia", "+" + m(surchargeCents)))

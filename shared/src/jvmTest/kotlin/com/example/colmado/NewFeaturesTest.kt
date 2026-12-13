@@ -60,7 +60,7 @@ class NewFeaturesTest {
         val vm = MostradorViewModel(MostradorStore(db, device, area, "Área"), admin)
         assertTrue(vm.onBarcode("7501000002")) // agua: sigue escaneando
         assertTrue(vm.onBarcode("7501000002"))
-        assertEquals(2, vm.cart.single().qty)
+        assertEquals(2_000, vm.cart.single().qtyMilli)
         assertTrue(!vm.onBarcode("0000000000")) // desconocido: se para y avisa
         assertTrue(vm.message!!.contains("0000000000"))
     }

@@ -255,8 +255,8 @@ private fun PayDialog(
                 }
                 if (method == PaymentMethod.TRANSFER) {
                     // Obligatorio: lo que la aplicación del banco le dio a quien transfirió
-                    Field("Código de la transferencia", code, { code = it.filter { c -> c.isLetterOrDigit() || c == '-' }.take(40).uppercase(); error = null })
-                    Field("Teléfono de quien transfirió", phone, { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(14); error = null }, keyboard = KeyboardType.Phone)
+                    Field("Código de la transferencia (opcional)", code, { code = it.filter { c -> c.isLetterOrDigit() || c == '-' }.take(40).uppercase(); error = null })
+                    Field("Teléfono de quien transfirió (opcional)", phone, { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }.take(14); error = null }, keyboard = KeyboardType.Phone)
                 }
                 Field("Nota (opcional)", note, { note = it.take(80) })
                 if (method == PaymentMethod.CASH) Text("El efectivo entra en la caja abierta del área.", color = Muted, fontSize = 12.sp)

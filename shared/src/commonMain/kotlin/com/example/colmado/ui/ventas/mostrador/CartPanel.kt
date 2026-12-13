@@ -3,6 +3,10 @@ package com.example.colmado.ui.ventas.mostrador
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,6 +124,7 @@ fun CartPanel(vm: MostradorViewModel, modifier: Modifier = Modifier, onClose: ((
                         canIncrease = vm.canIncrease(line),
                         onIncrease = { vm.add(line.product) },
                         onDecrease = { vm.decrement(line.product) },
+                        onSetQty = { milli -> vm.setQty(line.product, milli) },
                         onRemove = { vm.remove(line.product) },
                     )
                     HorizontalDivider(color = Color(0xFFF0F3F9), modifier = Modifier.padding(horizontal = 16.dp))
@@ -149,6 +154,7 @@ private fun CartLineRow(
     canIncrease: Boolean,
     onIncrease: () -> Unit,
     onDecrease: () -> Unit,
+    onSetQty: (Long) -> Long,
     onRemove: () -> Unit,
 ) {
     Row(
@@ -171,14 +177,7 @@ private fun CartLineRow(
             Text("${line.product.priceCents.money()} / ${line.product.unit}", color = Muted, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                 QtyButton("−", enabled = true, onClick = onDecrease)
-                Text(
-                    "${line.qty}",
-                    color = ColmadoColors.NavyText,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(38.dp),
-                )
+                QtyField(line, onSetQty)
                 QtyButton("+", enabled = canIncrease, onClick = onIncrease)
             }
         }
@@ -190,6 +189,37 @@ private fun CartLineRow(
             ) { TrashIcon(Modifier.size(20.dp)) }
         }
     }
+}
+
+/**
+ * Cantidad de la línea, para escribirla directamente (120 unidades, 1,5 lb…). Con − y + cambia de una
+ * en una. Si la unidad no admite decimales, solo enteros.
+ */
+@Composable
+private fun QtyField(line: CartLine, onSetQty: (Long) -> Long) {
+    var text by remember(line.product.id) { mutableStateOf(line.qtyText) }
+    var invalid by remember(line.product.id) { mutableStateOf(false) }
+    // Si cambia desde fuera (− / + o el tope de existencias), el campo lo refleja
+    LaunchedEffect(line.qtyMilli) {
+        if (com.example.colmado.data.Quantities.parse(text, line.product.decimals) != line.qtyMilli) { text = line.qtyText; invalid = false }
+    }
+    BasicTextField(
+        value = text,
+        onValueChange = { t ->
+            text = t.filter { it.isDigit() || it == ',' || it == '.' }.take(10)
+            val milli = com.example.colmado.data.Quantities.parse(text, line.product.decimals)?.takeIf { it > 0 }
+            invalid = milli == null
+            if (milli != null) onSetQty(milli)
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = if (line.product.decimals) KeyboardType.Decimal else KeyboardType.Number),
+        textStyle = TextStyle(color = ColmadoColors.NavyText, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center),
+        modifier = Modifier.padding(horizontal = 6.dp).width(72.dp).height(36.dp)
+            .clip(RoundedCornerShape(10.dp)).background(Color.White)
+            .border(1.5.dp, if (invalid) Danger else Color(0xFFD5DFEF), RoundedCornerShape(10.dp))
+            .onFocusChanged { f -> if (!f.isFocused && invalid) { text = line.qtyText; invalid = false } },
+        decorationBox = { inner -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) { inner() } },
+    )
 }
 
 @Composable
@@ -346,7 +376,7 @@ private fun TransferDue(vm: MostradorViewModel) {
     }
 }
 
-/** Comprobante obligatorio de la transferencia: el código que le llegó al cliente y su teléfono. */
+/** Comprobante opcional de la transferencia: el código que le llegó al cliente y su teléfono. */
 @Composable
 private fun TransferProofInput(vm: MostradorViewModel) {
     val colors = OutlinedTextFieldDefaults.colors(
@@ -356,7 +386,7 @@ private fun TransferProofInput(vm: MostradorViewModel) {
         unfocusedBorderColor = Color(0xFFD5DFEF),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Datos de la transferencia de ${vm.transferAmount.money()} (obligatorios)", color = ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Datos de la transferencia de ${vm.transferAmount.money()} (opcionales)", color = ColmadoColors.NavyText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = vm.transferCodeText,
@@ -382,7 +412,7 @@ private fun TransferProofInput(vm: MostradorViewModel) {
             )
         }
         val hint = when {
-            !vm.transferCodeOk -> "Pídele al cliente el código que le dio la aplicación del banco"
+            !vm.transferCodeOk -> "El código tiene de 4 a 40 letras, números o guiones"
             !vm.transferPhoneOk -> "El teléfono desde el que transfirió: móvil de 8 cifras (5xxxxxxx)"
             else -> null
         }
@@ -481,7 +511,7 @@ fun SaleCompletedDialog(sale: CompletedSale, onPrint: () -> Unit, onDone: () -> 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 sale.lines.forEach { l ->
                     Row {
-                        Text("${l.product.name} × ${l.qty}", color = ColmadoColors.NavyText, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${l.product.name} × ${l.qtyText} ${l.product.unit}", color = ColmadoColors.NavyText, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(l.totalCents.money(), color = ColmadoColors.NavyText, fontSize = 14.sp)
                     }
                 }

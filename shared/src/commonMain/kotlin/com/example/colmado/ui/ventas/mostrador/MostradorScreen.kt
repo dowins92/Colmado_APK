@@ -335,6 +335,8 @@ private fun Catalog(
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Buscar producto o código…") },
                 leadingIcon = { SearchIcon(Modifier.size(20.dp)) },
+                // Limpiar la búsqueda de un toque
+                trailingIcon = if (vm.query.isNotEmpty()) ({ com.example.colmado.ui.admin.ClearButton { vm.query = "" } }) else null,
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -406,7 +408,7 @@ internal fun FilterChip(text: String, selected: Boolean, accent: Color = Colmado
 
 /** Tarjeta de producto: un toque lo agrega al carrito. */
 @Composable
-private fun ProductCard(product: Product, inCart: Int, onAdd: () -> Unit) {
+private fun ProductCard(product: Product, inCart: Long, onAdd: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier
@@ -429,7 +431,7 @@ private fun ProductCard(product: Product, inCart: Int, onAdd: () -> Unit) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(ColmadoColors.Blue),
                     contentAlignment = Alignment.Center,
-                ) { Text("$inCart", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(com.example.colmado.data.Quantities.format(inCart), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             }
             if (product.soldOut) {
                 Text(
@@ -474,8 +476,8 @@ private fun ProductCard(product: Product, inCart: Int, onAdd: () -> Unit) {
 private fun StockLabel(product: Product) {
     val (text, color) = when {
         product.soldOut -> "Sin existencias" to Color(0xFFD93025)
-        product.lowStock -> "Quedan ${product.stock}" to Color(0xFFE08A00)
-        else -> "En stock: ${product.stock}" to Color(0xFF1FA34A)
+        product.lowStock -> "Quedan ${product.stockText}" to Color(0xFFE08A00)
+        else -> "En stock: ${product.stockText}" to Color(0xFF1FA34A)
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
