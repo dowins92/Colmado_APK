@@ -53,8 +53,10 @@ LIMIT :limit;
 -- Movimientos de una ubicación desde un momento, con su documento (mercancía del turno)
 locationMovementsSince:
 SELECT inventory_movement.product_id, inventory_movement.qty_delta_milli, inventory_movement.created_at,
-       document.id AS document_id, document.type, document.location_from_id, document.user_id
+       document.id AS document_id, document.type, document.location_from_id, document.user_id,
+       document_line.unit_price_cents AS unit_price_cents
 FROM inventory_movement
 JOIN document ON document.id = inventory_movement.document_id
+LEFT JOIN document_line ON document_line.id = inventory_movement.document_line_id
 WHERE inventory_movement.location_id = :locationId AND inventory_movement.created_at >= :since
 ORDER BY inventory_movement.created_at;

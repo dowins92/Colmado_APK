@@ -17,9 +17,21 @@ data class IpvRow(
     val salesMilli: Long,
     val otherMilli: Long,
     val finalMilli: Long,
+    /**
+     * Lo vendido a cada precio, en el orden en que se vendió. Si el precio cambió durante el turno hay
+     * más de uno; sin ventas está vacío.
+     */
+    val prices: List<IpvPrice> = emptyList(),
 ) {
     val totalMilli: Long get() = openingMilli + entriesMilli
-    /** Importe de lo vendido a precio de venta. */
+    /** Hubo ventas a más de un precio en el turno. */
+    val priceChanged: Boolean get() = prices.size > 1
+    /** Importe de lo vendido, cada unidad al precio al que se vendió. */
+    val amountCents: Long get() = if (prices.isEmpty()) salesMilli * priceCents / Qty.ONE else prices.sumOf { it.amountCents }
+}
+
+/** Lo vendido de un producto a un mismo precio durante el turno. */
+data class IpvPrice(val priceCents: Long, val salesMilli: Long) {
     val amountCents: Long get() = salesMilli * priceCents / Qty.ONE
 }
 
@@ -37,7 +49,7 @@ data class IpvReport(
 ) {
     val amountCents: Long get() = rows.sumOf { it.amountCents }
     val hasOther: Boolean get() = rows.any { it.otherMilli != 0L }
-    /** Diferencia entre el importe a precio de lista y lo cobrado (descuentos, recargos, precios cambiados). */
+    /** Diferencia entre el importe de lo vendido y lo cobrado (descuentos y recargos por transferencia). */
     val differenceCents: Long get() = cashSalesCents - amountCents
 }
 
@@ -72,7 +84,14 @@ class IpvService(private val db: ColmadoDatabase, private val deviceCode: String
             val other = final - (opening + entries - sales)
             if (opening == 0L && entries == 0L && sales == 0L && final == 0L) return@mapNotNull null
             val p = products[id]
-            IpvRow(id, p?.name ?: "Producto", p?.unit_abbr ?: "", p?.price_cents ?: 0, opening, entries, sales, other, final)
+            // Ventas (menos devoluciones) agrupadas por el precio al que se cobraron
+            val byPrice = LinkedHashMap<Long, Long>()
+            turn.filter { it.type == DocumentType.SALE.name || it.type == DocumentType.SALE_RETURN.name }.forEach { m ->
+                val price = m.unit_price_cents ?: p?.price_cents ?: 0
+                byPrice[price] = (byPrice[price] ?: 0) - m.qty_delta_milli
+            }
+            val prices = byPrice.filterValues { it != 0L }.map { (price, qty) -> IpvPrice(price, qty) }
+            IpvRow(id, p?.name ?: "Producto", p?.unit_abbr ?: "", prices.singleOrNull()?.priceCents ?: p?.price_cents ?: 0, opening, entries, sales, other, final, prices)
         }.sortedBy { it.name.lowercase() }
 
         return IpvReport(

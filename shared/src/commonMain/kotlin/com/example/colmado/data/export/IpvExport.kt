@@ -64,16 +64,31 @@ object IpvExport {
                 add(Cell.N((i + 1).toDouble(), CellStyle.Qty))
                 add(Cell.T(row.name))
                 add(Cell.T(row.unit))
-                add(Cell.N(money(row.priceCents), CellStyle.Money))
+                // Si el precio cambió en el turno, el importe va en una línea por cada precio (debajo)
+                add(if (row.priceChanged) Cell.T("Varios") else Cell.N(money(row.priceCents), CellStyle.Money))
                 add(Cell.N(qty(row.openingMilli)))
                 add(Cell.N(qty(row.entriesMilli)))
                 add(Cell.N(qty(row.totalMilli)))
                 add(Cell.N(qty(row.salesMilli)))
                 if (other) add(Cell.N(qty(row.otherMilli)))
                 add(Cell.N(qty(row.finalMilli)))
-                add(Cell.N(money(row.amountCents), CellStyle.Money))
+                add(if (row.priceChanged) Cell.Empty else Cell.N(money(row.amountCents), CellStyle.Money))
             }
             sheet.row(*cells.toTypedArray())
+            if (row.priceChanged) row.prices.forEach { p ->
+                val sub = buildList<Cell> {
+                    add(Cell.Empty)
+                    add(Cell.T("   vendido a ${p.priceCents.moneyText()}"))
+                    add(Cell.T(row.unit))
+                    add(Cell.N(money(p.priceCents), CellStyle.Money))
+                    repeat(3) { add(Cell.Empty) }
+                    add(Cell.N(qty(p.salesMilli)))
+                    if (other) add(Cell.Empty)
+                    add(Cell.Empty)
+                    add(Cell.N(money(p.amountCents), CellStyle.Money))
+                }
+                sheet.row(*sub.toTypedArray())
+            }
         }
         val span = if (other) 9 else 8
         val total = buildList<Cell> {
@@ -85,7 +100,7 @@ object IpvExport {
         sheet.row()
         sheet.row(Cell.T("Vendido según la caja", CellStyle.Normal), Cell.Empty, Cell.Empty, Cell.N(money(r.cashSalesCents), CellStyle.Money))
         if (r.differenceCents != 0L) {
-            sheet.row(Cell.T("Diferencia (descuentos, recargos, cambios de precio)", CellStyle.Normal), Cell.Empty, Cell.Empty, Cell.N(money(r.differenceCents), CellStyle.Money))
+            sheet.row(Cell.T("Diferencia (descuentos y recargos)", CellStyle.Normal), Cell.Empty, Cell.Empty, Cell.N(money(r.differenceCents), CellStyle.Money))
         }
         if (other) sheet.row(Cell.T("«Otros»: mermas, ajustes, traslados o cajas desagregadas en el área durante el turno.", CellStyle.Subtitle))
         sheet.row()
@@ -135,23 +150,35 @@ object IpvExport {
         }
 
         var y = header()
-        r.rows.forEachIndexed { i, row ->
+        fun line(values: List<String>, shaded: Boolean, gray: Float = 0f) {
             if (y + rowH > pdf.pageHeight - m - 90) { pdf.newPage(); y = header() }
-            val values = buildList {
-                add((i + 1).toString()); add(row.name); add(row.unit); add(row.priceCents.moneyText())
-                add(Quantities.format(row.openingMilli)); add(Quantities.format(row.entriesMilli))
-                add(Quantities.format(row.totalMilli)); add(Quantities.format(row.salesMilli))
-                if (other) add(Quantities.format(row.otherMilli))
-                add(Quantities.format(row.finalMilli)); add(row.amountCents.moneyText())
-            }
-            if (i % 2 == 1) pdf.fillRect(m, y, right - m, rowH, 0.97f, 0.98f, 1f)
+            if (shaded) pdf.fillRect(m, y, right - m, rowH, 0.97f, 0.98f, 1f)
             values.forEachIndexed { c, v ->
                 val alignRight = cols[c].third
                 val x = if (alignRight) xs[c] + widths[c] - 4 else xs[c] + 4
-                pdf.text(x, y + 11.5f, v, 8.5f, align = if (alignRight) PdfDocumentWriter.Align.Right else PdfDocumentWriter.Align.Left, maxWidth = widths[c] - 8)
+                pdf.text(x, y + 11.5f, v, 8.5f, align = if (alignRight) PdfDocumentWriter.Align.Right else PdfDocumentWriter.Align.Left, maxWidth = widths[c] - 8, gray = gray)
             }
             pdf.line(m, y + rowH, right, y + rowH, 0.3f, 0.8f)
             y += rowH
+        }
+        r.rows.forEachIndexed { i, row ->
+            line(buildList {
+                add((i + 1).toString()); add(row.name); add(row.unit)
+                // Si el precio cambió en el turno, el importe va en una línea por cada precio (debajo)
+                add(if (row.priceChanged) "Varios" else row.priceCents.moneyText())
+                add(Quantities.format(row.openingMilli)); add(Quantities.format(row.entriesMilli))
+                add(Quantities.format(row.totalMilli)); add(Quantities.format(row.salesMilli))
+                if (other) add(Quantities.format(row.otherMilli))
+                add(Quantities.format(row.finalMilli)); add(if (row.priceChanged) "" else row.amountCents.moneyText())
+            }, shaded = i % 2 == 1)
+            if (row.priceChanged) row.prices.forEach { p ->
+                line(buildList {
+                    add(""); add("   vendido a ${p.priceCents.moneyText()}"); add(row.unit); add(p.priceCents.moneyText())
+                    add(""); add(""); add(""); add(Quantities.format(p.salesMilli))
+                    if (other) add("")
+                    add(""); add(p.amountCents.moneyText())
+                }, shaded = i % 2 == 1, gray = 0.3f)
+            }
         }
         // Líneas verticales de la tabla en la última página no hacen falta: filas con separadores bastan
         y += 4
@@ -162,7 +189,7 @@ object IpvExport {
         pdf.text(m, y, "Vendido según la caja: ${r.cashSalesCents.moneyText()}", 9f)
         if (r.differenceCents != 0L) {
             y += 13
-            pdf.text(m, y, "Diferencia (descuentos, recargos, cambios de precio): ${r.differenceCents.moneyText()}", 9f, gray = 0.35f)
+            pdf.text(m, y, "Diferencia (descuentos y recargos): ${r.differenceCents.moneyText()}", 9f, gray = 0.35f)
         }
         if (other) {
             y += 13
