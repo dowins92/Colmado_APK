@@ -62,9 +62,25 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
     var editing by remember { mutableStateOf<String?>(null) } // "new" o id del producto
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var market by remember { mutableStateOf(false) }
+    // Importar desde Excel: lo leído del archivo, para revisarlo antes de crear los productos
+    var importing by remember { mutableStateOf<List<com.example.colmado.data.ImportItem>?>(null) }
+    val pickExcel = com.example.colmado.platform.rememberXlsxPicker { entries ->
+        if (entries == null) return@rememberXlsxPicker
+        runCatching { com.example.colmado.data.XlsxReader.firstSheet(entries) }
+            .mapCatching { com.example.colmado.data.ProductImport.parse(it).getOrThrow() }
+            .fold(
+                { rows -> importing = com.example.colmado.data.ProductImport.preview(db, deviceCode, rows) },
+                { notice = (it.message ?: "No se pudo leer el Excel") to true },
+            )
+    }
     // Dos pestañas: lo que hay en existencia (en cualquier ubicación) y lo que no
     var withStockTab by remember { mutableStateOf(true) }
 
+    importing?.let { items ->
+        PlatformBackHandler { importing = null }
+        ExcelImportScreen(session, db, deviceCode, items, onDone = { msg -> importing = null; notice = msg?.let { it to false }; version++ })
+        return
+    }
     if (market) {
         PlatformBackHandler { market = false }
         MarketCatalogScreen(session, db, deviceCode, onDone = { msg -> market = false; notice = msg?.let { it to false }; version++ })
@@ -90,6 +106,7 @@ fun ProductsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, on
         // De un solo uso: una vez cargados, el botón desaparece (también en los demás equipos)
         val marketLoaded = remember(version) { com.example.colmado.data.CubanMarket.alreadyLoaded(db) }
         if (!marketLoaded) ActionButton("Cargar productos del mercado cubano", Modifier.fillMaxWidth(), color = ColmadoColors.Blue) { notice = null; market = true }
+        ActionButton("Importar productos desde Excel", Modifier.fillMaxWidth(), color = Success) { notice = null; pickExcel() }
         val withoutPrice = all.count { it.active == 1L && it.price_cents <= 0 }
         if (withoutPrice > 0) Text("$withoutPrice productos sin precio: no se pueden vender hasta que les pongas uno.", color = Danger, fontSize = 13.sp)
         if (all.isEmpty()) {
@@ -374,6 +391,60 @@ private fun MarketCatalogScreen(session: Session, db: ColmadoDatabase, deviceCod
             com.example.colmado.data.CubanMarket.load(db, deviceCode, session.user.id, items.filter { it.name in selected }).fold(
                 onSuccess = { n -> onDone("$n productos cargados sin precio ni costo. Ponles precio en Productos antes de venderlos; el costo llegará con la primera entrada.") },
                 onFailure = { error = it.message ?: "No se pudieron cargar" },
+            )
+        }
+    }
+}
+
+/**
+ * Importar desde Excel: la lista leída del archivo (Categoría · Descripción · Costo · Precio de venta)
+ * para revisarla; se crean los marcados, con su costo y su precio, sin existencias.
+ */
+@Composable
+private fun ExcelImportScreen(session: Session, db: ColmadoDatabase, deviceCode: String, items: List<com.example.colmado.data.ImportItem>, onDone: (String?) -> Unit) {
+    val available = items.filterNot { it.exists }.map { it.name }.toSet()
+    var selected by remember { mutableStateOf(available) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun money(c: Long) = "$" + (c / 100) + "." + (c % 100).toString().padStart(2, '0')
+
+    AlmacenScaffold("Importar productos desde Excel", onBack = { onDone(null) }) {
+        AdminCard {
+            SectionTitle("${items.size} productos en el Excel", "Revisa la lista y desmarca los que no quieras. Cada producto se crea con su costo y su precio de venta, en su categoría y con la unidad «Unidad». Las existencias llegan con las entradas al almacén.")
+            if (items.size != available.size) Text("${items.size - available.size} ya están en Productos y no se repiten.", color = Muted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TextLink("Marcar todos") { selected = available }
+                TextLink("Quitar todos", Danger) { selected = emptySet() }
+            }
+        }
+        items.groupBy { it.category ?: "Sin categoría" }.forEach { (category, inCategory) ->
+            AdminCard {
+                Text(category, color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold)
+                inCategory.forEach { item ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = !item.exists) {
+                            selected = if (item.name in selected) selected - item.name else selected + item.name
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(!item.exists && item.name in selected, onCheckedChange = null, enabled = !item.exists,
+                            colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = ColmadoColors.Blue))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, color = if (item.exists) Muted else ColmadoColors.NavyText, fontSize = 15.sp)
+                            Text("Costo ${money(item.costCents)} · Precio ${money(item.priceCents)}", color = Muted, fontSize = 12.sp)
+                        }
+                        if (item.exists) Text("Ya está", color = Success, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        Notice(error, true)
+        ActionButton(
+            if (selected.isEmpty()) "Elige al menos un producto" else "Importar ${selected.size} productos",
+            Modifier.fillMaxWidth(), enabled = selected.isNotEmpty(),
+        ) {
+            com.example.colmado.data.ProductImport.load(db, deviceCode, session.user.id, items.filter { it.name in selected }).fold(
+                onSuccess = { n -> onDone("$n productos importados con su costo y su precio. Las existencias llegan con las entradas al almacén.") },
+                onFailure = { error = it.message ?: "No se pudieron importar" },
             )
         }
     }

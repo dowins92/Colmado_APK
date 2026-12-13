@@ -23,3 +23,10 @@ expect fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit
  */
 @Composable
 expect fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) -> Unit
+
+/**
+ * Devuelve una acción que abre el selector de archivos para elegir un Excel (.xlsx); [onResult]
+ * recibe sus archivos XML (ruta dentro del libro → texto), o null si se canceló o no se pudo leer.
+ */
+@Composable
+expect fun rememberXlsxPicker(onResult: (Map<String, String>?) -> Unit): () -> Unit

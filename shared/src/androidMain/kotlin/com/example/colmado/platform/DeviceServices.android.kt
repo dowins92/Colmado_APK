@@ -119,3 +119,30 @@ private fun saveToDocuments(context: android.content.Context, file: com.example.
         "Documentos/$folder/${file.name}"
     }
 }
+
+@Composable
+actual fun rememberXlsxPicker(onResult: (Map<String, String>?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) {
+            onResult(null)
+            return@rememberLauncherForActivityResult
+        }
+        onResult(runCatching { context.contentResolver.openInputStream(uri)?.use { readXlsxEntries(it) } }.getOrNull())
+    }
+    return {
+        launcher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "application/octet-stream"))
+    }
+}
+
+/** Los XML de un .xlsx (es un ZIP). */
+internal fun readXlsxEntries(input: java.io.InputStream): Map<String, String> {
+    val out = HashMap<String, String>()
+    java.util.zip.ZipInputStream(input).use { zip ->
+        while (true) {
+            val e = zip.nextEntry ?: break
+            if (!e.isDirectory && (e.name.endsWith(".xml") || e.name.endsWith(".rels"))) out[e.name] = zip.readBytes().decodeToString()
+        }
+    }
+    return out
+}

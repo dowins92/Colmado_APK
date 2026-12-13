@@ -15,3 +15,6 @@ actual fun rememberTextFilePicker(onResult: (String?) -> Unit): () -> Unit = { o
 
 @Composable
 actual fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) -> Unit = {}
+
+@Composable
+actual fun rememberXlsxPicker(onResult: (Map<String, String>?) -> Unit): () -> Unit = { onResult(null) }

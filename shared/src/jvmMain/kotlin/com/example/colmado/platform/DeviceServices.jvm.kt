@@ -66,3 +66,24 @@ actual fun rememberFileExporter(): (com.example.colmado.data.export.ExportFile) 
         }
     }
 }
+
+@Composable
+actual fun rememberXlsxPicker(onResult: (Map<String, String>?) -> Unit): () -> Unit = {
+    val dialog = FileDialog(null as Frame?, "Elegir el Excel de productos", FileDialog.LOAD).apply {
+        file = "*.xlsx"
+        setFilenameFilter { _, name -> name.endsWith(".xlsx", ignoreCase = true) }
+    }
+    dialog.isVisible = true
+    val name = dialog.file
+    onResult(
+        if (name == null) null
+        else runCatching {
+            val out = HashMap<String, String>()
+            java.util.zip.ZipFile(File(dialog.directory, name)).use { zip ->
+                zip.entries().asSequence().filter { !it.isDirectory && (it.name.endsWith(".xml") || it.name.endsWith(".rels")) }
+                    .forEach { e -> out[e.name] = zip.getInputStream(e).use { it.readBytes().decodeToString() } }
+            }
+            out
+        }.getOrNull()
+    )
+}
