@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -65,8 +68,11 @@ private val Muted = Color(0xFF6B7A99)
 
 /** Detalle de venta y cobro. En tablet va fijo a la derecha; en móvil, como hoja inferior. */
 @Composable
-fun CartPanel(vm: MostradorViewModel, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) {
-    Column(modifier) {
+fun CartPanel(vm: MostradorViewModel, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) = BoxWithConstraints(modifier) {
+    // La zona de cobro no puede quitarle todo el alto a la lista de productos (p. ej. en el pago mixto):
+    // los productos conservan al menos ~2 líneas y el cobro se desplaza si no cabe; el botón Cobrar queda fijo
+    val chargeMax = if (constraints.hasBoundedHeight) (maxHeight - 360.dp).coerceAtLeast(120.dp) else null
+    Column(Modifier.fillMaxSize()) {
         // Cabecera
         if (onClose != null) {
             Box(
@@ -133,7 +139,7 @@ fun CartPanel(vm: MostradorViewModel, modifier: Modifier = Modifier, onClose: ((
         }
 
         // Cobro
-        ChargeSection(vm)
+        ChargeSection(vm, chargeMax)
     }
 }
 
@@ -243,7 +249,7 @@ private fun QtyButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
 
 /** Zona de cobro: descuento, totales, forma de pago, importe recibido y botón Cobrar. */
 @Composable
-private fun ChargeSection(vm: MostradorViewModel) {
+private fun ChargeSection(vm: MostradorViewModel, maxScrollHeight: androidx.compose.ui.unit.Dp? = null) {
     // Licencia vencida: solo lectura, no se puede cobrar
     val readOnly = LocalLicenseAccess.current.readOnly
     val enabled = vm.canCharge && !readOnly
@@ -252,6 +258,12 @@ private fun ChargeSection(vm: MostradorViewModel) {
             .fillMaxWidth()
             .background(ColmadoColors.Background)
             .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+    // Todo menos el botón: se desplaza si no cabe
+    Column(
+        Modifier.fillMaxWidth().then(if (maxScrollHeight != null) Modifier.heightIn(max = maxScrollHeight) else Modifier)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Descuento general: solo para quien tenga el permiso (el administrador siempre)
@@ -284,7 +296,8 @@ private fun ChargeSection(vm: MostradorViewModel) {
             CashInput(vm)
         }
         if (vm.needsTransferProof) TransferProofInput(vm)
-        // Botón principal
+    }
+        // Botón principal (siempre a la vista)
         val shape = RoundedCornerShape(18.dp)
         Box(
             Modifier
