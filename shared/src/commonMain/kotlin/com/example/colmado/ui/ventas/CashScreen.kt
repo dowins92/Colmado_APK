@@ -1,6 +1,7 @@
 package com.example.colmado.ui.ventas
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -186,20 +187,23 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
         }
         AdminCard {
             SectionTitle("Efectivo (${s.salesCount} ${if (s.salesCount == 1) "venta" else "ventas"})")
-            Line("Fondo inicial", s.session.opening_cents.money())
-            Line("+ Ventas en efectivo", s.cashSalesCents.money())
-            if (s.cashAbonosCents > 0) Line("+ Abonos de fiado", s.cashAbonosCents.money())
-            if (s.refundsCents > 0) Line("− Devoluciones (${s.returnsCount})", "-" + s.refundsCents.money(), Danger)
-            if (s.currencyPaidCents > 0) Line("− Compra de divisas", "-" + s.currencyPaidCents.money(), Danger)
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
+            LinesTable(buildList {
+                add(Triple("Fondo inicial", s.session.opening_cents.money(), ColmadoColors.NavyText))
+                add(Triple("+ Ventas en efectivo", s.cashSalesCents.money(), ColmadoColors.NavyText))
+                if (s.cashAbonosCents > 0) add(Triple("+ Abonos de fiado", s.cashAbonosCents.money(), ColmadoColors.NavyText))
+                if (s.refundsCents > 0) add(Triple("− Devoluciones (${s.returnsCount})", "-" + s.refundsCents.money(), Danger))
+                if (s.currencyPaidCents > 0) add(Triple("− Compra de divisas", "-" + s.currencyPaidCents.money(), Danger))
+            })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Debe haber", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                 Text((s.session.expected_cents ?: s.expectedCents).money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 22.sp)
             }
             if (!s.open) {
                 val diff = s.differenceCents ?: 0
-                Line("Contado", (s.session.counted_cents ?: 0).money())
-                Line(if (diff < 0) "Faltante" else if (diff > 0) "Sobrante" else "Diferencia", diffLabel(diff), diffColor(diff))
+                LinesTable(listOf(
+                    Triple("Contado", (s.session.counted_cents ?: 0).money(), ColmadoColors.NavyText),
+                    Triple(if (diff < 0) "Faltante" else if (diff > 0) "Sobrante" else "Diferencia", diffLabel(diff), diffColor(diff)),
+                ))
                 s.session.notes?.let { Text("Nota: $it", color = Muted, fontSize = 13.sp) }
                 if (s.changedAfterClose) Notice(
                     "Después del cierre llegaron movimientos de otro móvil: ahora debería haber ${s.expectedCents.money()}.", true,
@@ -208,43 +212,43 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
         }
         if (s.foreign.isNotEmpty()) AdminCard {
             SectionTitle("Otras monedas en la caja")
-            s.foreign.forEach { f ->
-                Line(f.code, "${f.totalCents.plain()} ${f.code}")
-                Text("Cobrado en ventas ${f.fromSalesCents.plain()} · comprado ${f.boughtCents.plain()}", color = Muted, fontSize = 12.sp)
+            CashTable(s.foreign) { f ->
+                Column(Modifier.weight(1f)) {
+                    Text(f.code, color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Cobrado en ventas ${f.fromSalesCents.plain()} · comprado ${f.boughtCents.plain()}", color = Muted, fontSize = 12.sp)
+                }
+                Text("${f.totalCents.plain()} ${f.code}", color = ColmadoColors.NavyText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         AdminCard {
             SectionTitle("Otros cobros (no son efectivo)")
-            Line("Transferencias", s.transferCents.money())
-            if (s.surchargeCents > 0) Text("Incluye ${s.surchargeCents.money()} de recargo", color = Muted, fontSize = 12.sp)
-            Line("Tarjeta", s.cardCents.money())
-            if (s.foreignSalesBaseCents > 0) Line("En otras monedas (al cambio)", s.foreignSalesBaseCents.money())
-            Line("Fiado", s.creditCents.money(), if (s.creditCents > 0) Danger else ColmadoColors.NavyText)
-            if (s.otherAbonosCents > 0) Line("Abonos por transferencia/tarjeta", s.otherAbonosCents.money())
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
+            LinesTable(buildList {
+                add(Triple(if (s.surchargeCents > 0) "Transferencias (incluye ${s.surchargeCents.money()} de recargo)" else "Transferencias", s.transferCents.money(), ColmadoColors.NavyText))
+                add(Triple("Tarjeta", s.cardCents.money(), ColmadoColors.NavyText))
+                if (s.foreignSalesBaseCents > 0) add(Triple("En otras monedas (al cambio)", s.foreignSalesBaseCents.money(), ColmadoColors.NavyText))
+                add(Triple("Fiado", s.creditCents.money(), if (s.creditCents > 0) Danger else ColmadoColors.NavyText))
+                if (s.otherAbonosCents > 0) add(Triple("Abonos por transferencia/tarjeta", s.otherAbonosCents.money(), ColmadoColors.NavyText))
+            })
             Line("Total vendido", s.salesCents.money())
         }
         // Cada transferencia con su código y teléfono, para cuadrarlas con la cuenta del banco
         if (s.transfers.isNotEmpty()) AdminCard {
             SectionTitle("Transferencias del turno (${s.transfers.size})", "Compáralas con los avisos del banco: código, teléfono e importe.")
-            s.transfers.forEach { t ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            CashTable(s.transfers) { t ->
                     Column(Modifier.weight(1f)) {
-                        Text(t.code ?: "Sin código (venta anterior)", color = if (t.code == null) Warning else ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(t.code ?: "Sin código", color = if (t.code == null) Warning else ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "${formatDateTime(t.at).substringAfter(' ')} · ${t.phone ?: "sin teléfono"} · ${t.label}",
                             color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(t.amountCents.money(), color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
             }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
             Line("Total por transferencia", s.transfersTotalCents.money())
         }
         if (s.sellers.isNotEmpty()) AdminCard {
             SectionTitle("Quién vendió")
-            s.sellers.forEach { v -> Line("${v.name} (${v.sales})", v.totalCents.money()) }
+            LinesTable(s.sellers.map { v -> Triple("${v.name} (${v.sales} ${if (v.sales == 1) "venta" else "ventas"})", v.totalCents.money(), ColmadoColors.NavyText) })
         }
         // Lo que quedó en el mostrador: al cerrar se guarda tal como estaba ese día
         if (s.remaining.isNotEmpty()) AdminCard {
@@ -254,17 +258,14 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
                 if (s.open) "Lo que hay en el mostrador" else "Lo que quedó en el mostrador",
                 if (s.open) "Existencias de ahora en ${s.location}" else "Existencias de ${s.location} al cerrar la caja",
             )
-            left.forEach { r ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.name, color = ColmadoColors.NavyText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Text("${Quantities.format(r.qtyMilli)} ${r.unit}", color = ColmadoColors.NavyText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
+            CashTable(left) { r ->
+                Text(r.name, color = ColmadoColors.NavyText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("${Quantities.format(r.qtyMilli)} ${r.unit}", color = ColmadoColors.NavyText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             if (soldOut.isNotEmpty()) {
                 Text("Agotados (${soldOut.size})", color = Danger, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                 Text(soldOut.joinToString(" · ") { it.name }, color = Danger, fontSize = 13.sp)
             }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFE3EAF5))
             Line("${left.size} productos · valor a precio de venta", s.remainingValueCents.money())
         }
         if (s.open && !readOnly) AdminCard {
@@ -345,6 +346,32 @@ private fun IpvButtons(modifier: Modifier = Modifier, onExport: (pdf: Boolean) -
             )
         }
     }
+}
+
+private val TableLine = Color(0xFFD5DFEF)
+private val TableStripe = Color(0xFFF4F7FC)
+
+/** Listado como tabla: borde, una línea entre filas y filas alternas sombreadas, para no confundir las filas. */
+@Composable
+private fun <T> CashTable(items: List<T>, row: @Composable androidx.compose.foundation.layout.RowScope.(T) -> Unit) {
+    if (items.isEmpty()) return
+    val shape = RoundedCornerShape(10.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, TableLine, shape)) {
+        items.forEachIndexed { i, item ->
+            if (i > 0) HorizontalDivider(color = TableLine)
+            Row(
+                Modifier.fillMaxWidth().background(if (i % 2 == 1) TableStripe else Color.White).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { row(item) }
+        }
+    }
+}
+
+/** Tabla de concepto e importe (con su color). */
+@Composable
+private fun LinesTable(rows: List<Triple<String, String, Color>>) = CashTable(rows) { (label, value, color) ->
+    Text(label, color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+    Text(value, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
