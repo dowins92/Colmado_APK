@@ -72,13 +72,14 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
     }
     // IPV de cualquier turno, en Excel o PDF (desde la lista y desde el detalle)
     val exportIpv = rememberIpvExporter(remember { com.example.colmado.data.IpvService(db, deviceCode) })
+    val goods = remember { com.example.colmado.data.ShiftGoodsService(db, deviceCode) }
     // Lo vendido en otros móviles llega por la sincronización: se refresca solo
     val dataVersion = com.example.colmado.data.rememberDataVersion()
     LaunchedEffect(dataVersion) { version++ } // llegan cambios de otros equipos
 
     selected?.let { id ->
         PlatformBackHandler { selected = null; version++ }
-        CashDetail(id, cash, exportIpv, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
+        CashDetail(id, cash, exportIpv, { sid -> goods.of(sid)?.exits.orEmpty() }, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
         return
     }
 
@@ -156,7 +157,7 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
 }
 
 @Composable
-private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
+private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, exitsOf: (String) -> List<com.example.colmado.data.GoodsReception>, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     val s = remember(version, tick) { cash.summary(id) } ?: return
     var counted by remember { mutableStateOf("") }
@@ -249,6 +250,21 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
         if (s.sellers.isNotEmpty()) AdminCard {
             SectionTitle("Quién vendió")
             LinesTable(s.sellers.map { v -> Triple("${v.name} (${v.sales} ${if (v.sales == 1) "venta" else "ventas"})", v.totalCents.money(), ColmadoColors.NavyText) })
+        }
+        // Mermas, consumo, ajustes y envíos a otra ubicación hechos en el área durante el turno (no son ventas)
+        val exits = remember(version, tick) { exitsOf(id) }
+        if (exits.isNotEmpty()) AdminCard {
+            SectionTitle("Salidas de mercancía del turno (${exits.size})", "Lo que salió de ${s.location} sin venderse: mermas, consumo, ajustes, envíos…")
+            CashTable(exits.flatMap { r -> r.lines.map { l -> r to l } }) { (r, l) ->
+                Column(Modifier.weight(1f)) {
+                    Text(l.name, color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${r.kind} · ${r.number}" + (r.from.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") + " · ${formatDateTime(r.at).substringAfter(' ')}",
+                        color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text("−${Quantities.format(l.qtyMilli)} ${l.unit}", color = Danger, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
         }
         // Lo que quedó en el mostrador: al cerrar se guarda tal como estaba ese día
         if (s.remaining.isNotEmpty()) AdminCard {

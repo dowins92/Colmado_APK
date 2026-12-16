@@ -18,8 +18,9 @@ data class GoodsReception(
 )
 
 /** Lo del turno de un producto: lo que había al abrir y lo que llegó después. */
-data class GoodsProduct(val productId: String, val name: String, val unit: String, val openingMilli: Long, val receivedMilli: Long) {
-    val totalMilli: Long get() = openingMilli + receivedMilli
+data class GoodsProduct(val productId: String, val name: String, val unit: String, val openingMilli: Long, val receivedMilli: Long, val exitedMilli: Long = 0) {
+    /** Lo que hubo para vender: lo que había al abrir + lo que llegó − lo que salió del área (mermas, ajustes…). */
+    val totalMilli: Long get() = openingMilli + receivedMilli - exitedMilli
 }
 
 /**
@@ -35,6 +36,12 @@ data class ShiftGoods(
     val products: List<GoodsProduct>,
     /** Transferencias hacia el área que aún no se han recibido. */
     val pending: List<GoodsReception>,
+    /**
+     * Lo que salió del área en el turno sin venderse: mermas, consumo interno, devoluciones a proveedor,
+     * salidas o transferencias a otra ubicación, ajustes y conteos que restan, cajas desagregadas.
+     * Cantidades en positivo; [GoodsReception.from] dice adónde fue o por qué.
+     */
+    val exits: List<GoodsReception> = emptyList(),
 ) {
     val open: Boolean get() = session.closed_at == null
     val receivedUnits: Long get() = receptions.sumOf { r -> r.lines.sumOf { it.qtyMilli } }
@@ -82,10 +89,32 @@ class ShiftGoodsService(private val db: ColmadoDatabase, private val deviceCode:
             )
         }.sortedBy { it.at }
 
+        // Lo que salió del área sin venderse (las ventas y devoluciones de clientes van en la caja)
+        val reasons = WarehouseSettings(db, deviceCode).reasons().associate { it.id to it.name }
+        val exited = moves.filter { it.created_at < end && it.qty_delta_milli < 0 && it.type != DocumentType.SALE.name && it.type != DocumentType.SALE_RETURN.name }
+        val exits = exited.groupBy { it.document_id }.map { (docId, l) ->
+            val doc = db.documentsQueries.selectDocument(docId).executeAsOne()
+            val toward = when (doc.type) {
+                DocumentType.ISSUE.name, DocumentType.TRANSFER.name -> "Hacia " + operations.locationName(doc.location_to_id)
+                DocumentType.SUPPLIER_RETURN.name -> "Al proveedor"
+                else -> doc.reason_id?.let { reasons[it] } ?: doc.reason ?: doc.notes ?: ""
+            }
+            GoodsReception(
+                documentId = docId,
+                number = operations.number(doc),
+                kind = exitKindOf(doc.type),
+                from = toward,
+                by = operations.userName(doc.user_id),
+                at = l.minOf { it.created_at },
+                lines = l.groupBy { it.product_id }.map { (pid, pl) -> line(pid, -pl.sumOf { it.qty_delta_milli }) }.sortedBy { it.name.lowercase() },
+            )
+        }.sortedBy { it.at }
+
         val receivedBy = received.groupBy { it.product_id }.mapValues { (_, l) -> l.sumOf { it.qty_delta_milli } }
-        val summary = (opening.filterValues { it > 0 }.keys + receivedBy.keys).map { id ->
-            GoodsProduct(id, products[id]?.name ?: "Producto", products[id]?.unit_abbr ?: "", (opening[id] ?: 0).coerceAtLeast(0), receivedBy[id] ?: 0)
-        }.sortedWith(compareBy({ it.receivedMilli == 0L }, { it.name.lowercase() }))
+        val exitedBy = exited.groupBy { it.product_id }.mapValues { (_, l) -> -l.sumOf { it.qty_delta_milli } }
+        val summary = (opening.filterValues { it > 0 }.keys + receivedBy.keys + exitedBy.keys).map { id ->
+            GoodsProduct(id, products[id]?.name ?: "Producto", products[id]?.unit_abbr ?: "", (opening[id] ?: 0).coerceAtLeast(0), receivedBy[id] ?: 0, exitedBy[id] ?: 0)
+        }.sortedWith(compareBy({ it.receivedMilli == 0L && it.exitedMilli == 0L }, { it.name.lowercase() }))
 
         val pending = if (s.closed_at != null) emptyList() else operations.pendingTransfers().filter { it.location_to_id == area }.map { doc ->
             GoodsReception(
@@ -102,6 +131,7 @@ class ShiftGoodsService(private val db: ColmadoDatabase, private val deviceCode:
             receptions = receptions,
             products = summary,
             pending = pending,
+            exits = exits,
         )
     }
 
@@ -109,6 +139,18 @@ class ShiftGoodsService(private val db: ColmadoDatabase, private val deviceCode:
         DocumentType.ISSUE.name -> "Salida del almacén"
         DocumentType.TRANSFER.name -> "Transferencia recibida"
         else -> "Entrada directa"
+    }
+
+    private fun exitKindOf(type: String) = when (type) {
+        DocumentType.SHRINKAGE.name -> "Merma"
+        DocumentType.INTERNAL_USE.name -> "Consumo interno"
+        DocumentType.SUPPLIER_RETURN.name -> "Devolución a proveedor"
+        DocumentType.ISSUE.name -> "Salida a otra área"
+        DocumentType.TRANSFER.name -> "Transferencia enviada"
+        DocumentType.ADJUSTMENT.name -> "Ajuste"
+        DocumentType.PHYSICAL_COUNT.name -> "Conteo físico"
+        DocumentType.UNBUNDLE.name -> "Cajas desagregadas"
+        else -> "Salida"
     }
 
     private fun fromOf(type: String, fromId: String?) =

@@ -46,6 +46,7 @@ import com.example.colmado.ui.almacen.Warning
 import com.example.colmado.ui.theme.ColmadoColors
 
 private val Line = Color(0xFFE3EAF5)
+private val ExitRed = Color(0xFFD93025)
 
 /**
  * Área de Venta → Mercancía recibida: lo que había en el área al abrir la caja y todo lo que el
@@ -91,20 +92,21 @@ fun ShiftGoodsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, 
         }
         // Resumen por producto
         AdminCard {
-            SectionTitle("Resumen por producto", "Lo que había al abrir + lo que llegó en el turno")
+            SectionTitle("Resumen por producto", "Lo que había al abrir + lo que llegó − lo que salió del área sin venderse (mermas, ajustes…)")
             if (goods.products.isEmpty()) Text("No hay mercancía en el área.", color = Muted, fontSize = 14.sp)
             else {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)) {
                     Head("Producto", Modifier.weight(1f), TextAlign.Start)
-                    Head("Inicial", Modifier.width(72.dp)); Head("Recibido", Modifier.width(78.dp)); Head("Total", Modifier.width(72.dp))
+                    Head("Inicial", Modifier.width(64.dp)); Head("Recibido", Modifier.width(70.dp)); Head("Salidas", Modifier.width(64.dp)); Head("Total", Modifier.width(64.dp))
                 }
                 goods.products.forEach { p ->
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
                     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(p.name, color = ColmadoColors.NavyText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Num(qty(p.openingMilli, p.unit), Modifier.width(72.dp), Muted)
-                        Num(if (p.receivedMilli > 0) "+" + qty(p.receivedMilli, p.unit) else "—", Modifier.width(78.dp), if (p.receivedMilli > 0) Success else Muted, bold = p.receivedMilli > 0)
-                        Num(qty(p.totalMilli, p.unit), Modifier.width(72.dp), ColmadoColors.NavyText, bold = true)
+                        Num(qty(p.openingMilli, p.unit), Modifier.width(64.dp), Muted)
+                        Num(if (p.receivedMilli > 0) "+" + qty(p.receivedMilli, p.unit) else "—", Modifier.width(70.dp), if (p.receivedMilli > 0) Success else Muted, bold = p.receivedMilli > 0)
+                        Num(if (p.exitedMilli > 0) "−" + qty(p.exitedMilli, p.unit) else "—", Modifier.width(64.dp), if (p.exitedMilli > 0) ExitRed else Muted, bold = p.exitedMilli > 0)
+                        Num(qty(p.totalMilli, p.unit), Modifier.width(64.dp), ColmadoColors.NavyText, bold = true)
                     }
                 }
             }
@@ -113,6 +115,11 @@ fun ShiftGoodsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, 
         AdminCard {
             SectionTitle("Recibido en el turno (${goods.receptions.size})", if (goods.receptions.isEmpty()) "Todavía no ha llegado mercancía nueva" else "En el orden en que llegó")
             goods.receptions.forEach { Reception(it, pending = false) }
+        }
+        // Lo que salió del área sin venderse
+        if (goods.exits.isNotEmpty()) AdminCard {
+            SectionTitle("Salidas del área en el turno (${goods.exits.size})", "Mermas, consumo, ajustes, envíos a otra ubicación… (no son ventas)")
+            goods.exits.forEach { Reception(it, pending = false, exit = true) }
         }
         // Lo que había al abrir la caja
         AdminCard {
@@ -154,19 +161,19 @@ private fun Header(g: ShiftGoods, onShare: () -> Unit) {
 }
 
 @Composable
-private fun Reception(r: GoodsReception, pending: Boolean) {
+private fun Reception(r: GoodsReception, pending: Boolean, exit: Boolean = false) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ColmadoColors.Background).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${r.kind} · ${r.number}", color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text("Desde ${r.from} · ${formatDateTime(r.at)} · por ${r.by}", color = Muted, fontSize = 12.sp)
+                Text((if (exit) (r.from.takeIf { it.isNotBlank() }?.let { "$it · " } ?: "") else "Desde ${r.from} · ") + "${formatDateTime(r.at)} · por ${r.by}", color = Muted, fontSize = 12.sp)
             }
             if (pending) Text("Pendiente", color = Warning, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         r.lines.forEach { l ->
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Text(l.name, color = ColmadoColors.NavyText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Text((if (pending) "" else "+") + qty(l.qtyMilli, l.unit), color = if (pending) Warning else Success, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text((if (exit) "−" else if (pending) "" else "+") + qty(l.qtyMilli, l.unit), color = if (exit) ExitRed else if (pending) Warning else Success, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -209,9 +216,17 @@ private fun goodsText(g: ShiftGoods): String = buildString {
     appendLine("Abrió ${g.openedBy}: ${formatDateTime(g.session.opened_at)}")
     g.session.closed_at?.let { appendLine("Cerró: ${formatDateTime(it)}") }
     appendLine()
-    appendLine("Producto: inicial + recibido = total")
+    appendLine("Producto: inicial + recibido − salidas = total")
     g.products.forEach { p ->
-        appendLine("${p.name}: ${qty(p.openingMilli, p.unit)} + ${qty(p.receivedMilli, p.unit)} = ${qty(p.totalMilli, p.unit)}")
+        appendLine("${p.name}: ${qty(p.openingMilli, p.unit)} + ${qty(p.receivedMilli, p.unit)} − ${qty(p.exitedMilli, p.unit)} = ${qty(p.totalMilli, p.unit)}")
+    }
+    if (g.exits.isNotEmpty()) {
+        appendLine()
+        appendLine("Salidas del área:")
+        g.exits.forEach { r ->
+            appendLine("${formatDateTime(r.at)} · ${r.kind} ${r.number}" + (r.from.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""))
+            r.lines.forEach { appendLine("  ${it.name}: −${qty(it.qtyMilli, it.unit)}") }
+        }
     }
     if (g.receptions.isNotEmpty()) {
         appendLine()
