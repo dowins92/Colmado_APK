@@ -69,11 +69,10 @@ private val Danger = Color(0xFFD93025)
 private val Success = Color(0xFF1FA34A)
 private val Warning = Color(0xFFE08A00)
 
-private enum class Period(val label: String) { Yesterday("Ayer"), Week("Últimos 7 días"), Month("Este mes"), LastMonth("Mes anterior") }
-
 /**
- * Área de Venta → Ventas realizadas: «Hoy» (resumen, más vendidos y ventas del día) e «Historial»
- * (por período, con búsqueda y filtros). El vendedor ve las ventas de su área; el administrador, todas.
+ * Área de Venta → Ventas realizadas, por turnos de caja (un turno puede durar 24 horas o más):
+ * «Turno actual» (la caja abierta: resumen, más vendidos y sus ventas) y «Turnos anteriores» (se elige
+ * un turno cerrado, con búsqueda y filtros). El vendedor ve las de su área; el administrador, todas.
  */
 @Composable
 fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {
@@ -99,8 +98,8 @@ fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBac
 
     VentasScaffold("Ventas realizadas", onBack) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(4.dp)) {
-            Tab("Hoy", !historyTab, Modifier.weight(1f)) { historyTab = false }
-            Tab("Historial", historyTab, Modifier.weight(1f)) { historyTab = true }
+            Tab("Turno actual", !historyTab, Modifier.weight(1f)) { historyTab = false }
+            Tab("Turnos anteriores", historyTab, Modifier.weight(1f)) { historyTab = true }
         }
         if (session.isAdmin && areas.size > 1) {
             ChoiceRow(null) {
@@ -109,29 +108,50 @@ fun SalesScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBac
             }
         }
         notice?.let { Notice(it.first, it.second) }
-        if (!historyTab) TodayTab(sales, returns, areaFilter, version) { notice = null; selected = it }
-        else HistoryTab(sales, areaFilter, version) { notice = null; selected = it }
+        val cash = remember { com.example.colmado.data.CashService(db, deviceCode) }
+        val areaName = { id: String -> areas.firstOrNull { it.id == id }?.name ?: "Área" }
+        if (!historyTab) CurrentShiftTab(sales, returns, cash, areaFilter, areaName, version) { notice = null; selected = it }
+        else PastShiftsTab(sales, cash, areaFilter, areaName, version) { notice = null; selected = it }
     }
 }
 
+/** Las ventas de un turno de caja (de su apertura a su cierre, aunque pase de un día a otro). */
+private fun shiftSales(sales: SalesService, shift: com.example.colmado.db.Cash_session): List<SaleRecord> =
+    sales.sales(shift.opened_at, (shift.closed_at ?: nowMillis()) + 1, shift.location_id).filter { it.doc.cash_session_id == shift.id }
+
+private fun shiftLabel(shift: com.example.colmado.db.Cash_session): String =
+    "${formatDateTime(shift.opened_at)} → " + (shift.closed_at?.let { formatDateTime(it) } ?: "abierto")
+
 @Composable
-private fun TodayTab(sales: SalesService, returns: ReturnsService, areaId: String?, version: Int, onOpen: (String) -> Unit) {
-    val now = nowMillis()
-    val list = remember(version, areaId) { sales.sales(localDayStart(now), localDayStart(now, 1), areaId) }
-    val todayReturns = remember(version, areaId) { returns.returns(localDayStart(now), localDayStart(now, 1), areaId).filter { it.doc.status == "CONFIRMED" } }
+private fun CurrentShiftTab(
+    sales: SalesService, returns: ReturnsService, cash: com.example.colmado.data.CashService, areaId: String?,
+    areaName: (String) -> String, version: Int, onOpen: (String) -> Unit,
+) {
+    val shifts = remember(version, areaId) { cash.openSessions().filter { areaId == null || it.location_id == areaId } }
+    if (shifts.isEmpty()) {
+        AdminCard {
+            SectionTitle("No hay un turno abierto", "La caja del área está cerrada. Las ventas de los turnos ya cerrados están en «Turnos anteriores».")
+        }
+        return
+    }
+    val list = remember(version, shifts) { shifts.flatMap { shiftSales(sales, it) }.sortedByDescending { it.doc.created_at } }
+    val shiftReturns = remember(version, shifts) {
+        shifts.flatMap { sh -> returns.returns(sh.opened_at, nowMillis() + 1, sh.location_id).filter { it.doc.cash_session_id == sh.id && it.doc.status == "CONFIRMED" } }
+    }
+    shifts.forEach { sh -> Text("${areaName(sh.location_id)} · turno desde ${formatDateTime(sh.opened_at)}", color = Muted, fontSize = 13.sp) }
     val summary = sales.summary(list)
-    SummaryCard("Vendido hoy", summary, big = true)
-    if (todayReturns.isNotEmpty()) AdminCard {
-        val refunded = todayReturns.sumOf { it.refundCents }
-        LineRow("Devoluciones (${todayReturns.size})", "-" + refunded.money(), Danger)
+    SummaryCard("Vendido en el turno", summary, big = true)
+    if (shiftReturns.isNotEmpty()) AdminCard {
+        val refunded = shiftReturns.sumOf { it.refundCents }
+        LineRow("Devoluciones (${shiftReturns.size})", "-" + refunded.money(), Danger)
         Row {
-            Text("Neto del día", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text("Neto del turno", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
             Text((summary.totalCents - refunded).money(), color = ColmadoColors.Blue, fontWeight = FontWeight.Black, fontSize = 18.sp)
         }
     }
     val top = sales.topProducts(list)
     if (top.isNotEmpty()) AdminCard {
-        SectionTitle("Más vendidos hoy")
+        SectionTitle("Más vendidos del turno")
         top.forEachIndexed { i, p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${i + 1}", color = ColmadoColors.Blue, fontWeight = FontWeight.Black, modifier = Modifier.width(24.dp))
@@ -141,33 +161,51 @@ private fun TodayTab(sales: SalesService, returns: ReturnsService, areaId: Strin
             }
         }
     }
-    SectionTitle("Ventas de hoy (${list.size})")
-    if (list.isEmpty()) Text("Todavía no hay ventas hoy.", color = Muted)
-    list.forEach { SaleRow(it, showDate = false) { onOpen(it.doc.id) } }
+    SectionTitle("Ventas del turno (${list.size})")
+    if (list.isEmpty()) Text("Todavía no hay ventas en este turno.", color = Muted)
+    list.forEach { SaleRow(it, showDate = true) { onOpen(it.doc.id) } }
 }
 
 @Composable
-private fun HistoryTab(sales: SalesService, areaId: String?, version: Int, onOpen: (String) -> Unit) {
-    var period by rememberSaveable { mutableStateOf(Period.Week) }
+private fun PastShiftsTab(
+    sales: SalesService, cash: com.example.colmado.data.CashService, areaId: String?,
+    areaName: (String) -> String, version: Int, onOpen: (String) -> Unit,
+) {
+    val closed = remember(version, areaId) { cash.sessions(200).filter { it.closed_at != null && (areaId == null || it.location_id == areaId) } }
+    if (closed.isEmpty()) {
+        Text("Todavía no hay turnos cerrados.", color = Muted)
+        return
+    }
+    var shiftId by rememberSaveable(areaId) { mutableStateOf(closed.first().id) }
+    val shift = closed.firstOrNull { it.id == shiftId } ?: closed.first()
     var query by rememberSaveable { mutableStateOf("") }
     var seller by rememberSaveable { mutableStateOf<String?>(null) }
     var method by rememberSaveable { mutableStateOf<PaymentMethod?>(null) }
-    val now = nowMillis()
-    val (from, to) = when (period) {
-        Period.Yesterday -> localDayStart(now, -1) to localDayStart(now)
-        Period.Week -> localDayStart(now, -6) to localDayStart(now, 1)
-        Period.Month -> localMonthStart(now) to localDayStart(now, 1)
-        Period.LastMonth -> localMonthStart(now, -1) to localMonthStart(now)
+    var showAll by remember { mutableStateOf(false) }
+
+    // Elegir el turno (los más recientes primero)
+    AdminCard {
+        SectionTitle("Turno", "Elige el turno de caja cuyas ventas quieres ver")
+        (if (showAll) closed else closed.take(6)).forEach { sh ->
+            val on = sh.id == shift.id
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) ColmadoColors.Blue else ColmadoColors.Background)
+                    .clickable { shiftId = sh.id; seller = null }.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(shiftLabel(sh), color = if (on) Color.White else ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(areaName(sh.location_id), color = if (on) Color.White.copy(alpha = 0.85f) else Muted, fontSize = 12.sp)
+            }
+        }
+        if (closed.size > 6) TextLink(if (showAll) "Ver menos" else "Ver todos los turnos (${closed.size})") { showAll = !showAll }
     }
-    val all = remember(version, areaId, period) { sales.sales(from, to, areaId) }
+
+    val all = remember(version, shift.id) { shiftSales(sales, shift).sortedByDescending { it.doc.created_at } }
     val q = query.trim().lowercase()
     val shown = all.filter { s ->
         (seller == null || s.sellerId == seller) &&
             (method == null || method in s.methods) &&
             (q.isEmpty() || s.number.lowercase().contains(q) || s.lines.any { it.product_name.lowercase().contains(q) })
     }
-
-    ChoiceRow(null) { Period.entries.forEach { p -> Choice(p.label, period == p, ColmadoColors.Blue) { period = p } } }
     Field("Buscar por comprobante o producto", query, { query = it })
     val sellers = all.map { it.sellerId to it.seller }.distinct()
     if (sellers.size > 1) ChoiceRow("Vendedor") {
@@ -180,23 +218,10 @@ private fun HistoryTab(sales: SalesService, areaId: String?, version: Int, onOpe
             Choice(PaymentLabels.of(m.name), method == m, ColmadoColors.Blue) { method = m }
         }
     }
-    SummaryCard(period.label, sales.summary(shown), big = false)
+    SummaryCard("Vendido en el turno · ${areaName(shift.location_id)}", sales.summary(shown), big = false)
+    SectionTitle("Ventas del turno (${shown.size})")
     if (shown.isEmpty()) Text("No hay ventas con estos filtros.", color = Muted)
-    // Agrupadas por día, con el total de cada día
-    shown.groupBy { localDayStart(it.doc.created_at) }.forEach { (day, daySales) ->
-        val dayTotal = daySales.filterNot { it.cancelled }.sumOf { it.doc.total_cents }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(dayLabel(day, now), color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            Text("${plural(daySales.size, "venta", "ventas")} · ${dayTotal.money()}", color = ColmadoColors.Blue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
-        daySales.forEach { SaleRow(it, showDate = false) { onOpen(it.doc.id) } }
-    }
-}
-
-private fun dayLabel(day: Long, now: Long): String = when (day) {
-    localDayStart(now) -> "Hoy"
-    localDayStart(now, -1) -> "Ayer"
-    else -> formatDateTime(day).substringBefore(' ')
+    shown.forEach { SaleRow(it, showDate = true) { onOpen(it.doc.id) } }
 }
 
 @Composable
@@ -239,12 +264,17 @@ private fun LineRow(label: String, value: String, color: Color = ColmadoColors.N
 
 @Composable
 private fun SaleRow(s: SaleRecord, showDate: Boolean, onClick: () -> Unit) {
-    val time = formatDateTime(s.doc.created_at).let { if (showDate) it else it.substringAfter(' ') }
+    val stamp = formatDateTime(s.doc.created_at)
+    val time = stamp.substringAfter(' ')
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(time, color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(54.dp))
+        Column(Modifier.width(54.dp)) {
+            // En un turno de más de un día, la fecha va encima de la hora
+            if (showDate) Text(stamp.take(5), color = Muted, fontSize = 11.sp)
+            Text(time, color = ColmadoColors.Blue, fontWeight = FontWeight.ExtraBold)
+        }
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.number, color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold)
