@@ -199,7 +199,7 @@ private fun CartLineRow(
 
 /**
  * Cantidad de la línea, para escribirla directamente (120 unidades, 1,5 lb…). Con − y + cambia de una
- * en una. Si la unidad no admite decimales, solo enteros.
+ * en una. Admite decimales (1,5) en cualquier producto.
  */
 @Composable
 private fun QtyField(line: CartLine, onSetQty: (Long) -> Long) {
@@ -207,18 +207,18 @@ private fun QtyField(line: CartLine, onSetQty: (Long) -> Long) {
     var invalid by remember(line.product.id) { mutableStateOf(false) }
     // Si cambia desde fuera (− / + o el tope de existencias), el campo lo refleja
     LaunchedEffect(line.qtyMilli) {
-        if (com.example.colmado.data.Quantities.parse(text, line.product.decimals) != line.qtyMilli) { text = line.qtyText; invalid = false }
+        if (com.example.colmado.data.Quantities.parse(text) != line.qtyMilli) { text = line.qtyText; invalid = false }
     }
     BasicTextField(
         value = text,
         onValueChange = { t ->
             text = t.filter { it.isDigit() || it == ',' || it == '.' }.take(10)
-            val milli = com.example.colmado.data.Quantities.parse(text, line.product.decimals)?.takeIf { it > 0 }
+            val milli = com.example.colmado.data.Quantities.parse(text)?.takeIf { it > 0 }
             invalid = milli == null
             if (milli != null) onSetQty(milli)
         },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = if (line.product.decimals) KeyboardType.Decimal else KeyboardType.Number),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         textStyle = TextStyle(color = ColmadoColors.NavyText, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center),
         modifier = Modifier.padding(horizontal = 6.dp).width(72.dp).height(36.dp)
             .clip(RoundedCornerShape(10.dp)).background(Color.White)
