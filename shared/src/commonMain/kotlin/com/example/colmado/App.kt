@@ -418,6 +418,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             LicenseModule.Venta -> Screen.Venta
             LicenseModule.Almacen -> Screen.Almacen
             LicenseModule.Elaboracion -> Screen.Elaboracion
+            LicenseModule.Personal -> Screen.AdminPage(AdminSection.Staff)
         }
         // Entre módulos no se apilan pantallas: "Bienvenida → módulo"
         if (fromWelcome) push(target) else stack = listOf(Screen.Welcome, target)
@@ -592,6 +593,8 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
                 AdminSection.Audit -> AuditScreen(db, onBack = ::pop)
                 AdminSection.WarehouseConfig -> WarehouseConfigScreen(session, warehouse, onBack = ::pop)
                 AdminSection.Backup -> com.example.colmado.ui.admin.BackupScreen(session, users, db, onBack = ::pop)
+                AdminSection.Staff -> if (LocalLicenseAccess.current.license?.modules?.contains(LicenseModule.Personal) == true) com.example.colmado.ui.admin.StaffScreen(session, db, deviceCode, onBack = ::pop)
+                    else LicenseAdminScreen(onLoadLicense = onLoadLicense, onBack = ::pop)
                 AdminSection.Reset -> com.example.colmado.ui.admin.ResetScreen(session, users, onBack = ::pop)
             }
         } else {
@@ -637,7 +640,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
             )
             if (session.isAdmin) add(
                 com.example.colmado.ui.desktop.DesktopNavSection("Administración",
-                    AdminSection.entries.map { s ->
+                    AdminSection.entries.filter { it != AdminSection.Staff || access.license?.modules?.contains(LicenseModule.Personal) == true }.map { s ->
                         com.example.colmado.ui.desktop.DesktopNavItem("admin/${s.name}", s.title, com.example.colmado.ui.desktop.desktopIcon(s)) { go(Screen.AdminPage(s)) }
                     })
             )

@@ -9,6 +9,8 @@ enum class LicenseModule(val label: String) {
     Almacen("Almacén"),
     /** v1.1: Área de Elaboración (fichas de costo y producción); se vende aparte. */
     Elaboracion("Elaboración"),
+    /** v1.1: Personal y nómina (forma de pago, faltantes, anticipos y nóminas); se vende aparte. */
+    Personal("Personal y nómina"),
 }
 
 /**

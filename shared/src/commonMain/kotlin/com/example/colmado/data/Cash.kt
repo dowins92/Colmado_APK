@@ -26,7 +26,7 @@ data class CashForeign(val code: String, val fromSalesCents: Long, val boughtCen
 /**
  * Arqueo de un turno. Todo en moneda base salvo [foreign]. El efectivo esperado es el fondo
  * inicial + ventas cobradas en efectivo (moneda base) + abonos de fiado en efectivo
- * − devoluciones pagadas en efectivo − lo pagado por compra de divisas.
+ * − devoluciones pagadas en efectivo − lo pagado por compra de divisas − anticipos al personal pagados de la caja.
  */
 data class CashSummary(
     val session: Cash_session,
@@ -53,11 +53,13 @@ data class CashSummary(
     val remaining: List<RemainingItem>,
     /** Cada transferencia del turno (ventas y abonos), en orden. */
     val transfers: List<CashTransfer> = emptyList(),
+    /** Anticipos de salario pagados con el efectivo de esta caja. */
+    val advancesCents: Long = 0,
 ) {
     val transfersTotalCents: Long get() = transfers.sumOf { it.amountCents }
     val remainingValueCents: Long get() = remaining.sumOf { it.valueCents }
     val open: Boolean get() = session.closed_at == null
-    val expectedCents: Long get() = session.opening_cents + cashSalesCents + cashAbonosCents - refundsCents - currencyPaidCents
+    val expectedCents: Long get() = session.opening_cents + cashSalesCents + cashAbonosCents - refundsCents - currencyPaidCents - advancesCents
     /** Diferencia del arqueo (contado − esperado); null si aún no se ha cerrado. */
     val differenceCents: Long? get() = session.counted_cents?.let { it - (session.expected_cents ?: expectedCents) }
     /** El cierre se hizo con unos números y luego llegaron más movimientos de otro móvil. */
@@ -142,6 +144,7 @@ class CashService(
                     CashTransfer(it.created_at, "Abono · ${it.name}", it.reference, it.payer_phone, it.amount_cents)
                 }
             ).sortedBy { it.at },
+            advancesCents = db.staffQueries.sessionCashAdvances(sessionId).executeAsOne(),
         )
     }
 

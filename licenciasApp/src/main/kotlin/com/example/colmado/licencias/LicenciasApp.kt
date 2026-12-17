@@ -226,7 +226,7 @@ private fun LicenseForm(form: FormState, error: String?, onGenerate: () -> Unit)
         Field("Contacto (opcional)", form.contact, { form.contact = it }, "Teléfono o correo")
 
         Text("Módulos", color = ColmadoColors.NavyText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             LicenseModule.entries.forEach { m ->
                 Row(
                     Modifier.clip(RoundedCornerShape(10.dp)).clickable {

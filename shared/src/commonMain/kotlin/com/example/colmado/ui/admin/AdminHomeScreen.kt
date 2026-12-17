@@ -49,6 +49,7 @@ import com.example.colmado.ui.theme.ColmadoColors
 /** Secciones del módulo Administración (solo administrador). */
 enum class AdminSection(val title: String, val description: String, val icon: AdminIcon) {
     Users("Usuarios y permisos", "Vendedores, permisos y áreas", AdminIcon.Users),
+    Staff("Personal y nómina", "Pago, faltantes, anticipos y nóminas", AdminIcon.Users),
     Sync("Sincronizar móviles", "Tienda abierta y vendedoras", AdminIcon.Sync),
     Currencies("Monedas y tasas", "Moneda base y tasas de cambio", AdminIcon.Currency),
     Taxes("Impuestos y recargos", "Recargo por transferencia", AdminIcon.Tax),
@@ -107,7 +108,9 @@ private fun AdminPanel(onOpen: (AdminSection) -> Unit, modifier: Modifier) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             UsersHero { onOpen(AdminSection.Users) }
-            AdminSection.entries.drop(1).chunked(3).forEach { row ->
+            // «Personal y nómina» solo si la licencia lo incluye
+            val withStaff = com.example.colmado.licensing.LocalLicenseAccess.current.license?.modules?.contains(com.example.colmado.licensing.LicenseModule.Personal) == true
+            AdminSection.entries.drop(1).filter { it != AdminSection.Staff || withStaff }.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { s -> SectionTile(s, Modifier.weight(1f)) { onOpen(s) } }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

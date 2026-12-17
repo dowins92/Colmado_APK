@@ -32,6 +32,7 @@ fun desktopIcon(f: AlmacenFeature): DIcon = when (f) {
 
 fun desktopIcon(s: AdminSection): DIcon = when (s) {
     AdminSection.Users -> DIcon.Users
+    AdminSection.Staff -> DIcon.Coins
     AdminSection.Sync -> DIcon.Sync
     AdminSection.Currencies -> DIcon.Coins
     AdminSection.Taxes -> DIcon.Percent

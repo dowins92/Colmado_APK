@@ -1,0 +1,195 @@
+-- Migración 14 → 15: personal y nómina.
+--
+-- Fichas del personal con su forma de pago (fijo mensual, por turno, por hora y porciento de ventas),
+-- asistencia con PIN, responsabilidad material (faltantes que se descuentan del salario), anticipos
+-- y nóminas con sus líneas. Todas se sincronizan entre los equipos.
+
+-- Ficha de un trabajador (uno por usuario). La forma de pago se combina: fijo mensual + por turno +
+-- por hora + un porciento de las ventas (de las suyas o de los turnos en que trabajó).
+CREATE TABLE staff_profile (
+    id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    full_name TEXT,
+    id_card TEXT,                                   -- carné de identidad
+    phone TEXT,
+    job_title TEXT,                                 -- cargo
+    hired_on TEXT,                                  -- AAAA-MM-DD
+    left_on TEXT,
+    pay_account TEXT,                               -- tarjeta o cuenta para pagarle
+    monthly_cents INTEGER NOT NULL DEFAULT 0,       -- salario fijo al mes
+    per_shift_cents INTEGER NOT NULL DEFAULT 0,     -- pago por cada turno trabajado
+    per_hour_cents INTEGER NOT NULL DEFAULT 0,      -- pago por hora (de la asistencia)
+    commission_bp INTEGER NOT NULL DEFAULT 0,       -- porciento de ventas (250 = 2,5 %)
+    commission_base TEXT NOT NULL DEFAULT 'SHIFT_SALES' CHECK (commission_base IN ('OWN_SALES', 'SHIFT_SALES')),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    notes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX staff_profile_user ON staff_profile(user_id);
+
+CREATE TRIGGER staff_profile_sync_insert AFTER INSERT ON staff_profile
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_profile', new.id);
+END;
+
+CREATE TRIGGER staff_profile_sync_update AFTER UPDATE ON staff_profile
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_profile', new.id);
+END;
+
+-- Entrada y salida con el PIN (para quien no maneja caja: elaborador, ayudante…). Da las horas.
+CREATE TABLE staff_attendance (
+    id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    location_id TEXT REFERENCES location(id),
+    check_in INTEGER NOT NULL,
+    check_out INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX staff_attendance_user ON staff_attendance(user_id, check_in);
+
+CREATE TRIGGER staff_attendance_sync_insert AFTER INSERT ON staff_attendance
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_attendance', new.id);
+END;
+
+CREATE TRIGGER staff_attendance_sync_update AFTER UPDATE ON staff_attendance
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_attendance', new.id);
+END;
+
+-- Responsabilidad material: un faltante que se le carga a un trabajador y se le descuenta del salario.
+CREATE TABLE staff_charge (
+    id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    kind TEXT NOT NULL CHECK (kind IN ('CASH_SHORTAGE', 'STOCK_SHORTAGE', 'OTHER')),
+    cash_session_id TEXT REFERENCES cash_session(id),  -- el turno del faltante de caja
+    document_id TEXT REFERENCES document(id),          -- el conteo o ajuste del faltante de mercancía
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    remaining_cents INTEGER NOT NULL,                  -- lo que falta por descontar
+    description TEXT,
+    status TEXT NOT NULL CHECK (status IN ('PENDING', 'DEDUCTED', 'FORGIVEN')),
+    payroll_id TEXT,                                   -- la última nómina que lo descontó
+    created_by TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX staff_charge_user ON staff_charge(user_id, status);
+CREATE INDEX staff_charge_session ON staff_charge(cash_session_id);
+
+CREATE TRIGGER staff_charge_sync_insert AFTER INSERT ON staff_charge
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_charge', new.id);
+END;
+
+CREATE TRIGGER staff_charge_sync_update AFTER UPDATE ON staff_charge
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_charge', new.id);
+END;
+
+-- Anticipo (adelanto de salario). Si se paga con el efectivo de una caja, sale de su arqueo.
+CREATE TABLE staff_advance (
+    id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    remaining_cents INTEGER NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('CASH', 'TRANSFER', 'OTHER')),
+    cash_session_id TEXT REFERENCES cash_session(id),
+    notes TEXT,
+    status TEXT NOT NULL CHECK (status IN ('PENDING', 'DEDUCTED', 'CANCELLED')),
+    payroll_id TEXT,
+    created_by TEXT REFERENCES app_user(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX staff_advance_user ON staff_advance(user_id, status);
+CREATE INDEX staff_advance_session ON staff_advance(cash_session_id);
+
+CREATE TRIGGER staff_advance_sync_insert AFTER INSERT ON staff_advance
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_advance', new.id);
+END;
+
+CREATE TRIGGER staff_advance_sync_update AFTER UPDATE ON staff_advance
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('staff_advance', new.id);
+END;
+
+-- Nómina de un período: borrador → aprobada (ya no cambia) → pagada; o cancelada.
+CREATE TABLE payroll (
+    id TEXT NOT NULL PRIMARY KEY,
+    number INTEGER NOT NULL,                          -- NOM-01-0001
+    period_from INTEGER NOT NULL,                     -- inicio (ms, incluido)
+    period_to INTEGER NOT NULL,                       -- fin (ms, excluido)
+    status TEXT NOT NULL CHECK (status IN ('DRAFT', 'APPROVED', 'PAID', 'CANCELLED')),
+    gross_cents INTEGER NOT NULL DEFAULT 0,
+    deductions_cents INTEGER NOT NULL DEFAULT 0,
+    net_cents INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_by TEXT REFERENCES app_user(id),
+    approved_by TEXT REFERENCES app_user(id),
+    approved_at INTEGER,
+    paid_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX payroll_number ON payroll(origin_device, number);
+
+CREATE TRIGGER payroll_sync_insert AFTER INSERT ON payroll
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('payroll', new.id);
+END;
+
+CREATE TRIGGER payroll_sync_update AFTER UPDATE ON payroll
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('payroll', new.id);
+END;
+
+-- Una persona en la nómina: lo devengado, los descuentos y el neto. [legal_detail]: «Nombre=céntimos» por línea.
+CREATE TABLE payroll_line (
+    id TEXT NOT NULL PRIMARY KEY,
+    payroll_id TEXT NOT NULL REFERENCES payroll(id),
+    user_id TEXT NOT NULL REFERENCES app_user(id),
+    shifts INTEGER NOT NULL DEFAULT 0,
+    hours_milli INTEGER NOT NULL DEFAULT 0,
+    sales_cents INTEGER NOT NULL DEFAULT 0,           -- ventas sobre las que se calcula el porciento
+    fixed_cents INTEGER NOT NULL DEFAULT 0,           -- fijo mensual (prorrateado al período)
+    shift_pay_cents INTEGER NOT NULL DEFAULT 0,
+    hour_pay_cents INTEGER NOT NULL DEFAULT 0,
+    commission_cents INTEGER NOT NULL DEFAULT 0,
+    bonus_cents INTEGER NOT NULL DEFAULT 0,
+    gross_cents INTEGER NOT NULL DEFAULT 0,
+    legal_cents INTEGER NOT NULL DEFAULT 0,
+    legal_detail TEXT,
+    advances_cents INTEGER NOT NULL DEFAULT 0,
+    charges_cents INTEGER NOT NULL DEFAULT 0,
+    net_cents INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    origin_device TEXT NOT NULL
+);
+
+CREATE INDEX payroll_line_payroll ON payroll_line(payroll_id);
+
+CREATE TRIGGER payroll_line_sync_insert AFTER INSERT ON payroll_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('payroll_line', new.id);
+END;
+
+CREATE TRIGGER payroll_line_sync_update AFTER UPDATE ON payroll_line
+BEGIN
+    INSERT INTO sync_outbox(table_name, row_id) VALUES ('payroll_line', new.id);
+END;

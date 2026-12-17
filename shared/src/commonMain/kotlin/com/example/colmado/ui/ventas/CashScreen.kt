@@ -73,13 +73,14 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
     // IPV de cualquier turno, en Excel o PDF (desde la lista y desde el detalle)
     val exportIpv = rememberIpvExporter(remember { com.example.colmado.data.IpvService(db, deviceCode) })
     val goods = remember { com.example.colmado.data.ShiftGoodsService(db, deviceCode) }
+    val staff = remember { com.example.colmado.data.StaffService(db, deviceCode) }
     // Lo vendido en otros móviles llega por la sincronización: se refresca solo
     val dataVersion = com.example.colmado.data.rememberDataVersion()
     LaunchedEffect(dataVersion) { version++ } // llegan cambios de otros equipos
 
     selected?.let { id ->
         PlatformBackHandler { selected = null; version++ }
-        CashDetail(id, cash, exportIpv, { sid -> goods.of(sid)?.exits.orEmpty() }, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
+        CashDetail(id, cash, exportIpv, { sid -> goods.of(sid)?.exits.orEmpty() }, staff, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
         return
     }
 
@@ -157,13 +158,15 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
 }
 
 @Composable
-private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, exitsOf: (String) -> List<com.example.colmado.data.GoodsReception>, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
+private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, exitsOf: (String) -> List<com.example.colmado.data.GoodsReception>, staff: com.example.colmado.data.StaffService, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     val s = remember(version, tick) { cash.summary(id) } ?: return
     var counted by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Long?>(null) }
+    // Responsabilidad material: el faltante del cierre se carga a quien trabajó en el turno
+    var responsibility by remember { mutableStateOf<Long?>(null) }
     val share = rememberShareText("Enviar cierre de caja")
     val readOnly = LocalLicenseAccess.current.readOnly
 
@@ -194,6 +197,7 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
                 if (s.cashAbonosCents > 0) add(Triple("+ Abonos de fiado", s.cashAbonosCents.money(), ColmadoColors.NavyText))
                 if (s.refundsCents > 0) add(Triple("− Devoluciones (${s.returnsCount})", "-" + s.refundsCents.money(), Danger))
                 if (s.currencyPaidCents > 0) add(Triple("− Compra de divisas", "-" + s.currencyPaidCents.money(), Danger))
+                if (s.advancesCents > 0) add(Triple("− Anticipos al personal", "-" + s.advancesCents.money(), Danger))
             })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Debe haber", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
@@ -301,7 +305,67 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
                 val c = parseCents(counted)
                 if (c == null) error = "Indica el efectivo contado" else confirm = c
             }
+            // Con faltante: se puede cargar a quien trabajó en el turno (se le descuenta del salario) y cerrar
+            // (solo con el módulo Personal y nómina en la licencia)
+            if (LocalLicenseAccess.current.license?.modules?.contains(com.example.colmado.licensing.LicenseModule.Personal) == true)
+            parseCents(counted)?.takeIf { it < s.expectedCents }?.let { c ->
+                ActionButton("Aplicar responsabilidad material", Modifier.fillMaxWidth(), color = Danger) { error = null; responsibility = c }
+                Text("Carga el faltante de ${(s.expectedCents - c).money()} a quien trabajó en el turno: se le descontará del salario en la nómina.", color = Muted, fontSize = 12.sp)
+            }
         }
+        // Faltantes ya cargados al personal en este turno
+        val charges = remember(version, tick) { staff.chargesOfSession(id) }
+        if (charges.isNotEmpty()) AdminCard {
+            SectionTitle("Responsabilidad material aplicada", "Se descuenta del salario en la nómina")
+            CashTable(charges) { ch ->
+                Column(Modifier.weight(1f)) {
+                    Text(staff.userName(ch.user_id), color = ColmadoColors.NavyText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(when (ch.status) { "PENDING" -> "Pendiente de descontar"; "DEDUCTED" -> "Descontado en nómina"; else -> "Perdonado" }, color = Muted, fontSize = 12.sp)
+                }
+                Text(ch.amount_cents.money(), color = Danger, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    responsibility?.let { c ->
+        val shortage = s.expectedCents - c
+        val workers = remember(id) { staff.sessionWorkers(id).ifEmpty { staff.members().filter { it.profile?.active == 1L }.map { it.user } } }
+        var chosen by remember(id) { mutableStateOf(workers.map { it.id }.toSet()) }
+        val split = staff.splitEqually(shortage, workers.map { it.id }.filter { it in chosen })
+        AlertDialog(
+            onDismissRequest = { responsibility = null },
+            containerColor = Color.White,
+            title = { Text("Aplicar responsabilidad material", color = ColmadoColors.NavyText, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Faltante de ${shortage.money()} (contado ${c.money()} · debe haber ${s.expectedCents.money()}). Elige a quién se le carga; se reparte a partes iguales y se le descontará del salario.", color = ColmadoColors.NavyText, fontSize = 14.sp)
+                    if (workers.isEmpty()) Text("No hay personal para cargarle el faltante. Crea las fichas en Administración › Personal y nómina.", color = Danger, fontSize = 13.sp)
+                    workers.forEach { w ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { chosen = if (w.id in chosen) chosen - w.id else chosen + w.id },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(w.id in chosen, onCheckedChange = null)
+                            Text(staff.userName(w.id), color = ColmadoColors.NavyText, modifier = Modifier.weight(1f))
+                            split[w.id]?.let { Text(it.money(), color = Danger, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Text("Después se cierra la caja.", color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = split.isNotEmpty(), onClick = {
+                    responsibility = null
+                    cash.close(id, c, notes, session.user.id).fold(
+                        {
+                            val e = staff.applyCashShortage(id, shortage, split, session.user.id)
+                            onClosed("Caja de ${s.location} cerrada: " + (e ?: "faltante de ${shortage.money()} cargado al personal"))
+                        },
+                        { error = it.message; version++ },
+                    )
+                }) { Text("Aplicar y cerrar", fontWeight = FontWeight.Bold, color = Danger) }
+            },
+            dismissButton = { TextButton(onClick = { responsibility = null }) { Text("Volver") } },
+        )
     }
     confirm?.let { c ->
         val diff = c - s.expectedCents
