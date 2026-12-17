@@ -8,7 +8,7 @@ data class MarketItem(val name: String, val category: String, val unit: String, 
 /**
  * Productos que más se venden hoy en las mipymes y bodegas privadas de Cuba, para no tener que
  * crearlos uno a uno. Se cargan sin precio ni costo: el costo llega con la primera entrada y el
- * precio lo pone la dueña (el Mostrador no vende un producto sin precio).
+ * precio lo pone el dueño (el Mostrador no vende un producto sin precio).
  */
 object CubanMarket {
     private fun MutableList<MarketItem>.add(category: String, unit: String, shape: String, color: String, vararg names: String) =

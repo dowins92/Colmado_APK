@@ -69,7 +69,7 @@ JOIN document ON document.id = payment.document_id
 WHERE document.cash_session_id = ? AND document.status = 'CONFIRMED'
 GROUP BY document.type, payment.method, payment.currency_code;
 
--- Quién vendió en el turno (puede haber más de una persona: el vendedor y la administradora)
+-- Quién vendió en el turno (puede haber más de una persona: el vendedor y el administrador)
 sessionSellers:
 SELECT document.user_id, COUNT(*) AS sales, COALESCE(SUM(document.total_cents), 0) AS total
 FROM document

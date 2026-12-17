@@ -30,7 +30,7 @@ data class CloudBackup(val id: String, val atMillis: Long, val rows: Long, val k
 
 /**
  * Colmado en la nube desde la app:
- * - [link]: la dueña enlaza el negocio con su cuenta y sube la copia completa.
+ * - [link]: el dueño enlaza el negocio con su cuenta y sube la copia completa.
  * - [sync]: cualquier equipo con licencia intercambia cambios con la nube (lo hecho en la web llega aquí).
  * - [restore]: un equipo nuevo o reiniciado recupera el negocio desde una copia de la nube.
  *
@@ -54,7 +54,7 @@ class CloudService(
 
     // ------------------------------------------------------------ Cuenta
 
-    /** Entra en la cuenta de la dueña (o la crea) y devuelve el token para las demás peticiones. */
+    /** Entra en la cuenta del dueño (o la crea) y devuelve el token para las demás peticiones. */
     fun login(url: String, email: String, password: String, createAccount: Boolean, name: String? = null): String {
         val base = normalize(url)
         val body = buildMap<String, Any?> {

@@ -3,7 +3,7 @@ package com.example.colmado.data
 import com.example.colmado.db.Cash_session
 import com.example.colmado.db.ColmadoDatabase
 
-/** Lo que vendió cada persona en un turno (la caja es del área: pueden vender el vendedor y la administradora). */
+/** Lo que vendió cada persona en un turno (la caja es del área: pueden vender el vendedor y el administrador). */
 data class CashSeller(val userId: String, val name: String, val sales: Int, val totalCents: Long)
 
 /**
@@ -69,7 +69,7 @@ data class CashSummary(
 /**
  * Cajas (turnos) por área de venta: hay que abrirla con su fondo para vender y se cierra con
  * el arqueo. La caja es del área, no de una persona: con ella abierta puede vender cualquiera
- * que tenga acceso al área, también la administradora desde su móvil (la caja le llega por la
+ * que tenga acceso al área, también el administrador desde su móvil (la caja le llega por la
  * sincronización y sus ventas vuelven a la caja del mismo modo).
  */
 class CashService(

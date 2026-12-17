@@ -26,7 +26,7 @@ import com.example.colmado.platform.formatDateTime
 import com.example.colmado.ui.theme.ColmadoColors
 
 /**
- * Enlace del móvil de venta con la tienda abierta en el móvil de la dueña: estado y botón para
+ * Enlace del móvil de venta con la tienda abierta en el móvil del dueño: estado y botón para
  * escanear el código. La sincronización es del móvil, no de una persona: no hace falta entrar
  * con ninguna cuenta (y menos con la del administrador).
  */
@@ -39,7 +39,7 @@ fun ShopLinkCard(guest: ShopGuestController, modifier: Modifier = Modifier, back
         is ShopGuestStatus.Working -> status.step to Color(0xFF6B7A99)
         is ShopGuestStatus.Reconnecting -> status.message to Color(0xFFE08A00)
         is ShopGuestStatus.Failed -> status.message to Color(0xFFD93025)
-        ShopGuestStatus.Idle -> "Sin enlazar. Pide a la dueña que abra la tienda y escanea su código." to Color(0xFF6B7A99)
+        ShopGuestStatus.Idle -> "Sin enlazar. Pide al dueño que abra la tienda y escanea su código." to Color(0xFF6B7A99)
     }
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(background).padding(14.dp),

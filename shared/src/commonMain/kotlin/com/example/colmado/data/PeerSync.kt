@@ -8,7 +8,7 @@ data class PeerResult(val device: String, val name: String, val summary: SyncSum
 
 /**
  * Sincronización total en la red local: este equipo intercambia cambios con cada equipo del mismo
- * negocio que se anuncia (PC, móvil de la dueña, otro PC…). Se identifican con la clave del negocio,
+ * negocio que se anuncia (PC, móvil del dueño, otro PC…). Se identifican con la clave del negocio,
  * así que no hace falta escanear nada. Los cambios recibidos de uno se reenvían a los demás.
  */
 class PeerSync(

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import com.example.colmado.data.ShopInvite
 
-/** Estado de la «tienda abierta» en el móvil de la dueña. */
+/** Estado de la «tienda abierta» en el móvil del dueño. */
 sealed interface ShopHostStatus {
     data object Closed : ShopHostStatus
     data object Starting : ShopHostStatus

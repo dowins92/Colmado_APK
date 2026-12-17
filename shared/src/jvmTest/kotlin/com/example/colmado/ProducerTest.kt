@@ -70,7 +70,7 @@ class ProducerTest {
         assertTrue(requests.number(pending).startsWith("PED-"))
         assertEquals(1, requests.pending().size)
 
-        // La administradora lo atiende mandando solo 2 lb: sale del almacén y llega a la cocina
+        // El administrador lo atiende mandando solo 2 lb: sale del almacén y llega a la cocina
         val before = ops.stockOf(arroz.id, central)
         val line = requests.lines(id).single()
         val served = requests.serve(id, central, mapOf(line.id to 2_000L), admin)
@@ -111,15 +111,15 @@ class ProducerTest {
 
     @Test
     fun elPedidoDelMovilDeLaCocinaLlegaALaTiendaYVuelveAtendido() {
-        val owner = Shop("CLM-DUENA")
+        val owner = Shop("CLM-DUENO")
         val kitchen = Shop("CLM-COCINA")
-        val admin = UserService(owner.db, "CLM-DUENA").createAdmin("Ana", "1234")
-        SampleData.load(owner.db, "CLM-DUENA", admin).getOrThrow()
-        assertNull(LocationService(owner.db, "CLM-DUENA").add("Cocina", "PRODUCTION", admin))
-        val ops = OperationsService(owner.db, "CLM-DUENA")
+        val admin = UserService(owner.db, "CLM-DUENO").createAdmin("Ana", "1234")
+        SampleData.load(owner.db, "CLM-DUENO", admin).getOrThrow()
+        assertNull(LocationService(owner.db, "CLM-DUENO").add("Cocina", "PRODUCTION", admin))
+        val ops = OperationsService(owner.db, "CLM-DUENO")
         val cocina = ops.locations().first { it.kind == "PRODUCTION" }.id
         val central = ops.locations().first { it.kind == "CENTRAL" }.id
-        val pedro = UserService(owner.db, "CLM-DUENA").createProducer("Pedro", "4321", setOf(cocina))
+        val pedro = UserService(owner.db, "CLM-DUENO").createProducer("Pedro", "4321", setOf(cocina))
         owner.sync.ensureSelf("PC de Ana")
         owner.sync.registerDevice("CLM-COCINA", "Móvil de la cocina")
         assertTrue(kitchen.sync.joinBusiness(Changeset.fromJson(owner.sync.exportAll().toJson())).ok)
@@ -130,13 +130,13 @@ class ProducerTest {
         val kitchenRequests = SupplyRequestService(kitchen.db, "CLM-COCINA")
         val id = kitchenRequests.create(cocina, listOf(arroz.id to 1_000L), null, pedro).getOrThrow()
 
-        // Llega a la tienda, la dueña lo atiende y la respuesta vuelve a la cocina con la mercancía
+        // Llega a la tienda, el dueño lo atiende y la respuesta vuelve a la cocina con la mercancía
         assertTrue(owner.sync.apply(Changeset.fromJson(kitchen.sync.exportChanges(owner.sync.receivedFrom("CLM-COCINA")).toJson())).ok)
-        val ownerRequests = SupplyRequestService(owner.db, "CLM-DUENA")
+        val ownerRequests = SupplyRequestService(owner.db, "CLM-DUENO")
         assertEquals(listOf(id), ownerRequests.pending().map { it.id })
         assertEquals(1, ownerRequests.lines(id).size)
         assertIs<OperationResult.Done>(ownerRequests.serve(id, central, emptyMap(), admin))
-        assertTrue(kitchen.sync.apply(Changeset.fromJson(owner.sync.exportChanges(kitchen.sync.receivedFrom("CLM-DUENA")).toJson())).ok)
+        assertTrue(kitchen.sync.apply(Changeset.fromJson(owner.sync.exportChanges(kitchen.sync.receivedFrom("CLM-DUENO")).toJson())).ok)
         assertEquals(SupplyStatus.SERVED.name, kitchenRequests.byId(id)!!.status)
         assertEquals(1_000, OperationsService(kitchen.db, "CLM-COCINA").stockOf(arroz.id, cocina))
     }

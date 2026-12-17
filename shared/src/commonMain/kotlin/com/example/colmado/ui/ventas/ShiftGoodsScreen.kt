@@ -51,7 +51,7 @@ private val ExitRed = Color(0xFFD93025)
 /**
  * Área de Venta → Mercancía recibida: lo que había en el área al abrir la caja y todo lo que el
  * área fue recibiendo durante el turno (salidas del almacén, transferencias, entradas directas),
- * con el resumen por producto. El vendedor ve su área; la administradora, la que elija.
+ * con el resumen por producto. El vendedor ve su área; el administrador, la que elija.
  */
 @Composable
 fun ShiftGoodsScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {

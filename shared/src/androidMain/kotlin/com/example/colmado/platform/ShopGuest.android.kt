@@ -28,7 +28,7 @@ actual fun rememberShopGuest(): ShopGuestController? {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val text = result.contents ?: return@rememberLauncherForActivityResult // cancelado
         if (ShopInvite.parse(text) == null) {
-            ShopGuestService.reportScanFailure("Ese código no es de una tienda Colmado. Escanea el que muestra el móvil de la dueña.")
+            ShopGuestService.reportScanFailure("Ese código no es de una tienda Colmado. Escanea el que muestra el móvil del dueño.")
         } else {
             ShopGuestService.start(context, text, pendingJoinName)
         }
@@ -37,7 +37,7 @@ actual fun rememberShopGuest(): ShopGuestController? {
     fun launchScanner() = scanner.launch(
         ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Apunta al código que muestra el móvil de la dueña")
+            .setPrompt("Apunta al código que muestra el móvil del dueño")
             .setBeepEnabled(false)
             .setOrientationLocked(false)
     )

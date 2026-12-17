@@ -241,7 +241,7 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         return true
     }
 
-    /** Vuelve a leer productos y existencias (p. ej. tras recibir mercancía de la dueña). */
+    /** Vuelve a leer productos y existencias (p. ej. tras recibir mercancía del dueño). */
     fun reload() {
         store?.let { s ->
             cashOpen = s.openCash() != null

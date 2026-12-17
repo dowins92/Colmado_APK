@@ -229,7 +229,7 @@ fun App(desktop: Boolean = false) = CompositionLocalProvider(LocalDesktopShell p
                     )
                     AppStage.JoinBusiness -> JoinBusinessScreen(
                         guest = rememberShopGuest(),
-                        // Ya hay usuarios (los de la dueña): la vendedora entra con su PIN
+                        // Ya hay usuarios (los del dueño): la vendedora entra con su PIN
                         onJoined = { refresh(); stage = stageFor(licenseState) },
                         onBack = { stage = AppStage.SetupChoice },
                     )

@@ -6,7 +6,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
- * Invitación que muestra el móvil de la dueña en un QR: cómo conectarse (Wi-Fi y dirección) y el
+ * Invitación que muestra el móvil del dueño en un QR: cómo conectarse (Wi-Fi y dirección) y el
  * token secreto de la sesión, que cifra todos los mensajes.
  *
  * @param ssid y [password] del punto de acceso; null si los dos móviles usan la Wi-Fi del local.
@@ -96,7 +96,7 @@ object SyncProtocol {
 class SyncAuthException : Exception("Mensaje no autorizado")
 
 /**
- * Lado de la dueña: atiende a los móviles de las vendedoras.
+ * Lado del dueño: atiende a los móviles de las vendedoras.
  * - hello: estado del negocio y cursores.
  * - join: registra el móvil y le entrega la copia completa del negocio.
  * - sync: aplica los cambios de la vendedora y le devuelve los de aquí, en un solo viaje.
@@ -112,7 +112,7 @@ class SyncHost(
     private val key = SyncProtocol.keyFor(token)
     private val contacts = AtomicReference<Map<String, Long>>(emptyMap())
 
-    /** Último contacto de cada móvil (código → hora), para la pantalla de la dueña. */
+    /** Último contacto de cada móvil (código → hora), para la pantalla del dueño. */
     val lastContact: Map<String, Long> get() = contacts.load()
 
     /** Se avisa tras cada intercambio (código del móvil, cambios recibidos de él). */
@@ -193,7 +193,7 @@ data class SyncSummary(val sent: Int, val received: Int, val conflicts: Int, val
 }
 
 /**
- * Lado de la vendedora: se une al negocio y sincroniza con el móvil de la dueña.
+ * Lado de la vendedora: se une al negocio y sincroniza con el móvil del dueño.
  * [transport] envía un mensaje cifrado a la operación indicada y devuelve la respuesta cifrada.
  */
 class SyncGuest(
@@ -227,7 +227,7 @@ class SyncGuest(
         ApplyResult(0, 0, 0, e.message)
     }
 
-    /** Intercambio completo en los dos sentidos: envía lo de aquí y recibe lo de la dueña. */
+    /** Intercambio completo en los dos sentidos: envía lo de aquí y recibe lo del dueño. */
     fun sync(): SyncSummary = try {
         val hello = call("hello", if (deviceName != null) mapOf("name" to deviceName) else emptyMap())
         when {
@@ -278,7 +278,7 @@ class SyncGuest(
         return SyncSummary(sent, got, conflicts)
     }
 
-    /** Espera (como mucho [timeoutMs]) a que la dueña tenga cambios nuevos; devuelve su último cambio. */
+    /** Espera (como mucho [timeoutMs]) a que el dueño tenga cambios nuevos; devuelve su último cambio. */
     fun waitForHost(timeoutMs: Long = 25_000): Long {
         val since = engine.receivedFrom(invite.hostDevice)
         return call("wait", mapOf("since" to since, "timeoutMs" to timeoutMs))["seq"] as Long

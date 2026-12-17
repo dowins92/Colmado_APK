@@ -53,7 +53,7 @@ class UnbundleTest {
         assertEquals("Cigarros Popular (suelto)", info.looseName)
         assertEquals(box, service.boxOf(loose)!!.boxId)
         assertEquals(3_500, products.byId(loose)!!.cost_cents) // $350 ÷ 10
-        assertEquals(0, products.byId(loose)!!.price_cents) // el precio del suelto lo pone la dueña
+        assertEquals(0, products.byId(loose)!!.price_cents) // el precio del suelto lo pone el dueño
         assertEquals(loose, service.enable(box, 10_000, admin).getOrThrow()) // no crea otro
 
         // Salida al área: 2 cajas enteras y 1 desagregada

@@ -22,7 +22,7 @@ data class ShopGuestState(val status: ShopGuestStatus = ShopGuestStatus.Idle, va
 interface ShopGuestController {
     val state: State<ShopGuestState>
 
-    /** «Importar datos»: escanea el QR de la dueña, se conecta y recibe la copia completa del negocio. */
+    /** «Importar datos»: escanea el QR del dueño, se conecta y recibe la copia completa del negocio. */
     fun scanAndJoin(deviceName: String)
 
     /** Cada jornada: escanea el QR de la tienda abierta y se mantiene sincronizado. */

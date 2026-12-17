@@ -16,7 +16,7 @@ import kotlin.system.exitProcess
 actual fun rememberDatabaseBackups(): DatabaseBackups = remember { DesktopBackups }
 
 /**
- * Copias de seguridad en el PC: se guardan donde elija la dueña (una memoria USB, Documentos…) y
+ * Copias de seguridad en el PC: se guardan donde elija el dueño (una memoria USB, Documentos…) y
  * se restauran desde un archivo, también una copia enviada desde el móvil.
  */
 object DesktopBackups : DatabaseBackups {

@@ -28,7 +28,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Protocolo entre el móvil de la dueña (SyncHost) y el de la vendedora (SyncGuest), sin red. */
+/** Protocolo entre el móvil del dueño (SyncHost) y el de la vendedora (SyncGuest), sin red. */
 class SyncProtocolTest {
     private class Phone(val code: String) {
         val db = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create()).also { DatabaseSeeder.ensureDefaults(it, code) }
@@ -39,7 +39,7 @@ class SyncProtocolTest {
         val central get() = LocationService(db, code).all().first { it.kind == "CENTRAL" }.id
     }
 
-    private val owner = Phone("CLM-DUENA")
+    private val owner = Phone("CLM-DUENO")
     private val seller = Phone("CLM-VENDEDORA")
     private val token = SyncProtocol.newToken()
     private val host = SyncHost(owner.sync, token)
@@ -70,14 +70,14 @@ class SyncProtocolTest {
         assertEquals(Qty.units(20), seller.inventory.stockOf(refresco, seller.area))
         assertTrue(seller.code in host.lastContact)
 
-        // La vendedora vende y sincroniza: la venta llega a la dueña
+        // La vendedora vende y sincroniza: la venta llega al dueño
         val sale = seller.inventory.post(DocumentInput(DocumentType.SALE, luis, listOf(LineInput(refresco, Qty.units(4), unitPriceCents = 150)), fromLocationId = seller.area))
         assertTrue(sale is PostResult.Posted)
         val first = guest.sync()
         assertTrue(first.ok, first.error)
         assertEquals(Qty.units(16), owner.inventory.stockOf(refresco, owner.area))
 
-        // La dueña da salida de más mercancía; la vendedora la recibe
+        // El dueño da salida de más mercancía; la vendedora la recibe
         owner.inventory.post(DocumentInput(DocumentType.RECEIPT, admin, listOf(LineInput(refresco, Qty.units(10))), toLocationId = owner.central))
         owner.inventory.post(DocumentInput(DocumentType.ISSUE, admin, listOf(LineInput(refresco, Qty.units(10))), fromLocationId = owner.central, toLocationId = owner.area))
         assertTrue(guest.waitForHost(0) > seller.sync.receivedFrom(owner.code)) // hay cambios: responde al momento

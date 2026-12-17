@@ -81,7 +81,7 @@ class ShopGuestService : Service() {
 
     /**
      * Sincronización total sin códigos: este móvil ya tiene los datos del negocio, así que busca en
-     * la red los equipos del mismo negocio (PC, móvil de la dueña…) y sincroniza con todos.
+     * la red los equipos del mismo negocio (PC, móvil del dueño…) y sincroniza con todos.
      */
     private fun runAuto() {
         val code = androidDeviceCode(applicationContext)

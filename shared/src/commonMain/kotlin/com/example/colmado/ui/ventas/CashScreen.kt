@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 /**
  * Área de Venta → Cierres de caja: cajas abiertas con su arqueo en vivo, abrir caja, cerrar
  * contando el efectivo e historial de cierres. La caja es del área: suma lo que vendió
- * cualquiera en ella (también la administradora desde su móvil, al sincronizar).
+ * cualquiera en ella (también el administrador desde su móvil, al sincronizar).
  */
 @Composable
 fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit) {
@@ -297,7 +297,7 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
             }
             Field("Nota (opcional)", notes, { notes = it.take(120) })
             Text(
-                "Si se vendió desde otro móvil (por ejemplo, la administradora), sincroniza antes de cerrar para que esas ventas cuenten.",
+                "Si se vendió desde otro móvil (por ejemplo, el administrador), sincroniza antes de cerrar para que esas ventas cuenten.",
                 color = Muted, fontSize = 12.sp,
             )
             Notice(error, true)

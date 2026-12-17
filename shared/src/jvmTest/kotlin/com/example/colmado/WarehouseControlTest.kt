@@ -137,7 +137,7 @@ class WarehouseControlTest {
         val id = orders.create(null, central, "2026-12-10", "Urgente", listOf(OrderLineInput(product("Café molido 250 g"), Qty.units(10), 70_000)), admin).getOrThrow()
         val other = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create()).also { DatabaseSeeder.ensureDefaults(it, "CLM-OTRO") }
         val ownerSync = SyncEngine(db, device)
-        ownerSync.ensureSelf("Dueña")
+        ownerSync.ensureSelf("Dueño")
         ownerSync.registerDevice("CLM-OTRO", "Otro")
         val r = SyncEngine(other, "CLM-OTRO").joinBusiness(Changeset.fromJson(ownerSync.exportAll().toJson()))
         assertTrue(r.ok, r.error)

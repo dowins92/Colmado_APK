@@ -33,7 +33,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * «Tienda abierta» en el móvil de la dueña: mantiene el punto de acceso Wi-Fi y el servidor local
+ * «Tienda abierta» en el móvil del dueño: mantiene el punto de acceso Wi-Fi y el servidor local
  * mientras dure la jornada, aunque se apague la pantalla (servicio en primer plano).
  */
 class ShopHostService : Service() {
@@ -171,7 +171,7 @@ class ShopHostService : Service() {
         private const val NOTIFICATION_ID = 41
         private const val EXTRA_HOTSPOT = "hotspot"
 
-        /** Estado visible para la pantalla de la dueña. */
+        /** Estado visible para la pantalla del dueño. */
         val state = mutableStateOf(ShopHostState())
 
         private val lock = Any()

@@ -11,7 +11,7 @@ import kotlin.concurrent.thread
 
 /**
  * Sincronización total desde el PC: además de servir sus datos (la tienda), busca en la red los
- * otros equipos del mismo negocio que se anuncian (otro PC, el móvil de la dueña con la tienda
+ * otros equipos del mismo negocio que se anuncian (otro PC, el móvil del dueño con la tienda
  * abierta…) e intercambia cambios con cada uno cada pocos segundos. Sin códigos.
  */
 object DesktopPeerSync {

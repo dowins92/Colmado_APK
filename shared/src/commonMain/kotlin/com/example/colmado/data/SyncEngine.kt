@@ -132,7 +132,7 @@ class SyncEngine(
     /**
      * Clave del negocio para sincronizar sin códigos: todos los equipos que tienen los datos del
      * negocio la calculan igual (a partir del negocio y de su administrador, que nunca se anuncian
-     * en la red). Un equipo vacío no la tiene: se une con el QR, una copia o el PIN de la dueña.
+     * en la red). Un equipo vacío no la tiene: se une con el QR, una copia o el PIN del dueño.
      */
     @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
     fun syncSecret(): String? {
@@ -142,7 +142,7 @@ class SyncEngine(
         return kotlin.io.encoding.Base64.UrlSafe.withPadding(kotlin.io.encoding.Base64.PaddingOption.ABSENT).encode(digest.copyOf(16))
     }
 
-    /** Número corto de este dispositivo (1 = el de la dueña), o null si aún no está registrado. */
+    /** Número corto de este dispositivo (1 = el del dueño), o null si aún no está registrado. */
     fun deviceNumber(): Long? = db.syncQueries.selectDevice(deviceCode).executeAsOneOrNull()?.number
 
     /** Código de este móvil (para marcarlo en la lista de móviles del negocio). */

@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Conexión del móvil de la vendedora al Wi-Fi de la tienda. Desde Android 10 se pide una red
  * concreta (Android muestra una vez «¿Conectar?»); antes se añade la red a la configuración.
- * [network] es la red por la que hay que hablar con la dueña (null = la red normal del móvil).
+ * [network] es la red por la que hay que hablar con el dueño (null = la red normal del móvil).
  */
 class WifiLink private constructor(val network: Network?, private val release: () -> Unit) : Closeable {
     override fun close() = release()
@@ -61,7 +61,7 @@ class WifiLink private constructor(val network: Network?, private val release: (
             latch.await(timeoutMs + 5_000L, TimeUnit.MILLISECONDS)
             val connected = network ?: run {
                 runCatching { cm.unregisterNetworkCallback(callback) }
-                throw IOException("No se pudo conectar al Wi-Fi de la tienda. Acércate al móvil de la dueña y acepta la conexión.")
+                throw IOException("No se pudo conectar al Wi-Fi de la tienda. Acércate al móvil del dueño y acepta la conexión.")
             }
             return WifiLink(connected) { runCatching { cm.unregisterNetworkCallback(callback) } }
         }
@@ -92,7 +92,7 @@ class WifiLink private constructor(val network: Network?, private val release: (
     }
 }
 
-/** Envía mensajes cifrados a la dueña por HTTP, probando cada dirección del QR. */
+/** Envía mensajes cifrados al dueño por HTTP, probando cada dirección del QR. */
 class HttpTransport(private val network: Network?, private val invite: ShopInvite) {
     private var preferred: String? = null
 
@@ -121,6 +121,6 @@ class HttpTransport(private val network: Network?, private val invite: ShopInvit
                 last = e
             }
         }
-        throw IOException("No hay conexión con el móvil de la dueña", last)
+        throw IOException("No hay conexión con el móvil del dueño", last)
     }
 }

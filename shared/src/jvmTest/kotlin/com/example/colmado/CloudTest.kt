@@ -38,7 +38,7 @@ class CloudTest {
         SampleData.load(pc, code, admin).getOrThrow()
         val cloud = CloudService(pc, code, "PC de prueba", { license })
 
-        // La dueña crea su cuenta y enlaza el negocio: sube la copia completa
+        // El dueño crea su cuenta y enlaza el negocio: sube la copia completa
         val email = "app-${UUID.randomUUID()}@prueba.local"
         val token = cloud.login(url, email, "clave-de-prueba-1", createAccount = true, name = "Ana")
         val rows = cloud.link(url, token, "Colmado de prueba", admin)

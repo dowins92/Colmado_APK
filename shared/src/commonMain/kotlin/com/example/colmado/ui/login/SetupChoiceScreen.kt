@@ -51,7 +51,7 @@ import com.example.colmado.ui.theme.ColmadoColors
 
 /**
  * Primer inicio, tras activar la licencia: importar los datos del negocio desde el móvil de la
- * dueña (móviles de las vendedoras) o configurar un negocio nuevo desde cero (crea el administrador).
+ * dueño (móviles de las vendedoras) o configurar un negocio nuevo desde cero (crea el administrador).
  */
 @Composable
 fun SetupChoiceScreen(businessName: String?, onImport: () -> Unit, onFromScratch: () -> Unit, onRestore: () -> Unit = {}) {
@@ -59,14 +59,14 @@ fun SetupChoiceScreen(businessName: String?, onImport: () -> Unit, onFromScratch
         ChoiceCard(
             icon = AdminIcon.Sync,
             title = "Importar datos",
-            text = "Para el móvil de una vendedora: la dueña abre la tienda en su móvil y se escanea su código. Llegan los usuarios, productos, precios y existencias.",
+            text = "Para el móvil de una vendedora: el dueño abre la tienda en su móvil y se escanea su código. Llegan los usuarios, productos, precios y existencias.",
             accent = ColmadoColors.Blue,
             onClick = onImport,
         )
         ChoiceCard(
             icon = AdminIcon.Users,
             title = "Configurar un negocio desde cero",
-            text = "Para el móvil de la dueña: se crea el administrador y se empieza con el negocio vacío.",
+            text = "Para el móvil del dueño: se crea el administrador y se empieza con el negocio vacío.",
             accent = ColmadoColors.Orange,
             onClick = onFromScratch,
         )
@@ -88,7 +88,7 @@ fun JoinBusinessScreen(guest: ShopGuestController?, onJoined: () -> Unit, onBack
     LaunchedEffect(status) {
         if (status is ShopGuestStatus.Joined || status is ShopGuestStatus.Connected) onJoined()
     }
-    SetupScaffold("Importar datos", "Desde el móvil de la dueña") {
+    SetupScaffold("Importar datos", "Desde el móvil del dueño") {
         Column(
             Modifier.fillMaxWidth().shadow(5.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(Color.White).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -97,7 +97,7 @@ fun JoinBusinessScreen(guest: ShopGuestController?, onJoined: () -> Unit, onBack
                 Text("Importar datos solo está disponible en Android.", color = ColmadoColors.NavyText)
                 return@Column
             }
-            Step(1, "En el móvil de la dueña: Administración → Sincronizar móviles → Abrir tienda.")
+            Step(1, "En el móvil del dueño: Administración → Sincronizar móviles → Abrir tienda.")
             Step(2, "Pon un nombre a este móvil y pulsa «Escanear código».")
             Step(3, "Apunta la cámara al código. Si Android pregunta si conectar al Wi-Fi de la tienda, acepta.")
             OutlinedTextField(
@@ -259,7 +259,7 @@ fun RestoreFirstRunScreen(onBack: () -> Unit, onCloud: (() -> Unit)? = null) {
 }
 
 /**
- * «Recuperar desde la nube» en el primer inicio: la dueña entra con su cuenta, elige el negocio y
+ * «Recuperar desde la nube» en el primer inicio: el dueño entra con su cuenta, elige el negocio y
  * la copia (o cómo está ahora en la nube) y el equipo recibe todo el negocio. Después se entra con el PIN.
  */
 @Composable

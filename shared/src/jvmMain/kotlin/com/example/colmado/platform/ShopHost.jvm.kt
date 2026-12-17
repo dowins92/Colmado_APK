@@ -18,7 +18,7 @@ import kotlin.concurrent.thread
 
 /**
  * «Tienda abierta» en el PC: el PC es el centro del negocio. Abre un servidor en la red del local
- * y muestra el QR; los móviles (la dueña y las vendedoras) lo escanean y se mantienen al día.
+ * y muestra el QR; los móviles (el dueño y las vendedoras) lo escanean y se mantienen al día.
  * Si Windows pregunta por el firewall, hay que permitir el acceso en redes privadas.
  */
 object DesktopShopHost : ShopHostController {
@@ -70,7 +70,7 @@ object DesktopShopHost : ShopHostController {
     }
 
     override fun close() {
-        // Solo queda cerrada si la cierra la dueña; si no, se abre sola al abrir Colmado
+        // Solo queda cerrada si la cierra el dueño; si no, se abre sola al abrir Colmado
         prefs.putBoolean("cerrada_a_mano", true)
         server?.stop(); server = null
         update { ShopHostState() }
@@ -83,7 +83,7 @@ object DesktopShopHost : ShopHostController {
 
     /**
      * El PC es el centro del negocio: la tienda se abre sola en cuanto el negocio está configurado
-     * (y se reintenta si no había red), salvo que la dueña la haya cerrado a mano.
+     * (y se reintenta si no había red), salvo que el dueño la haya cerrado a mano.
      */
     fun autoOpen() {
         if (server != null || prefs.getBoolean("cerrada_a_mano", false)) return

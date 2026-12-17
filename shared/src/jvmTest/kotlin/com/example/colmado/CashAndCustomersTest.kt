@@ -97,9 +97,9 @@ class CashAndCustomersTest {
     }
 
     @Test
-    fun laAdministradoraVendeEnLaCajaQueAbrioLaVendedora() {
-        // La dueña (hub) y el móvil de venta, unido al negocio
-        val owner = SyncEngine(driver, db, device).also { it.ensureSelf("Dueña") }
+    fun elAdministradorVendeEnLaCajaQueAbrioLaVendedora() {
+        // El dueño (hub) y el móvil de venta, unido al negocio
+        val owner = SyncEngine(driver, db, device).also { it.ensureSelf("Dueño") }
         val sellerCode = "CLM-VENTA"
         owner.registerDevice(sellerCode, "Venta")
         val sellerDriver = DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create()
@@ -115,7 +115,7 @@ class CashAndCustomersTest {
         val sellerVm = vm(luis, sellerDb, sellerCode)
         sellerVm.openCash("100")
         sellerVm.sellBeers(1)
-        // La caja llega al móvil de la dueña y ella vende en esa misma caja
+        // La caja llega al móvil del dueño y él vende en esa misma caja
         pull(owner, sellerSync, sellerCode)
         val ownerVm = vm()
         assertTrue(ownerVm.cashOpen)
@@ -160,7 +160,7 @@ class CashAndCustomersTest {
         assertEquals(24_000, s.creditRefundsCents)
         assertEquals(0, s.refundsCents)
         assertEquals(30_000, s.expectedCents)
-        // Anular el abono (administradora) devuelve la deuda
+        // Anular el abono (administrador) devuelve la deuda
         assertNull(customers.cancelPayment(abono, admin))
         assertEquals(48_000, customers.balance(maria)!!.debtCents)
 
@@ -232,7 +232,7 @@ class ClosingStockTest {
         assertEquals(Qty.units(28), closed.remaining.first { it.productId == agua.productId }.qtyMilli)
         assertTrue(closed.remainingValueCents > 0)
         // La foto del cierre viaja con la caja a los otros móviles
-        val owner = SyncEngine(db, device).also { it.ensureSelf("Dueña") }
+        val owner = SyncEngine(db, device).also { it.ensureSelf("Dueño") }
         owner.registerDevice("CLM-OTRO", "Otro")
         val other = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create()).also { DatabaseSeeder.ensureDefaults(it, "CLM-OTRO") }
         assertTrue(SyncEngine(other, "CLM-OTRO").joinBusiness(Changeset.fromJson(owner.exportAll().toJson())).ok)

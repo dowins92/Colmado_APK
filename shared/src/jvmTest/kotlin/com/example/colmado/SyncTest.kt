@@ -59,9 +59,9 @@ class SyncTest {
         }
     }
 
-    /** La dueña prepara el negocio y la vendedora se une con la copia completa. */
+    /** El dueño prepara el negocio y la vendedora se une con la copia completa. */
     private fun setUpShop(): Triple<Phone, Phone, Map<String, String>> {
-        val owner = Phone("CLM-DUENA")
+        val owner = Phone("CLM-DUENO")
         val seller = Phone("CLM-VENDEDORA")
         val admin = owner.users.createAdmin("Ana", "1234")
         val luis = owner.users.createSeller("Luis", "5678", setOf(SellerPermission.SUSPEND_SALE), setOf(owner.area))
@@ -98,7 +98,7 @@ class SyncTest {
     }
 
     @Test
-    fun lasVentasLleganALaDuenaYNadaSeDuplica() {
+    fun lasVentasLleganAElDuenoYNadaSeDuplica() {
         val (owner, seller, ids) = setUpShop()
         val refresco = ids.getValue("refresco")
         val sale = seller.inventory.post(
@@ -120,7 +120,7 @@ class SyncTest {
     }
 
     @Test
-    fun laDuenaDaSalidaYCambiaPreciosDuranteElDia() {
+    fun elDuenoDaSalidaYCambiaPreciosDuranteElDia() {
         val (owner, seller, ids) = setUpShop()
         val refresco = ids.getValue("refresco")
         val admin = ids.getValue("admin")
@@ -164,7 +164,7 @@ class SyncTest {
     }
 
     @Test
-    fun losPermisosQueCambiaLaDuenaLleganALaVendedora() {
+    fun losPermisosQueCambiaElDuenoLleganALaVendedora() {
         val (owner, seller, ids) = setUpShop()
         val luis = ids.getValue("luis")
         owner.users.setPermissions(luis, setOf(SellerPermission.APPLY_DISCOUNT, SellerPermission.BUY_CURRENCY), ids.getValue("admin"))

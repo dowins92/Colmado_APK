@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Sincronización por Wi-Fi local: punto de acceso propio y servidor en el móvil de la dueña -->
+    <!-- Sincronización por Wi-Fi local: punto de acceso propio y servidor en el móvil del dueño -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Solo Android 7 a 9: guardar el IPV en Documentos/Colmado (desde Android 10 no hace falta) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />

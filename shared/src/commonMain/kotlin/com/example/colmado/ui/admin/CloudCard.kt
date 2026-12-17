@@ -44,7 +44,7 @@ internal fun rememberCloudService(db: ColmadoDatabase, session: Session?): Cloud
 }
 
 /**
- * Copia de seguridad → En la nube: enlazar el negocio con la cuenta de la dueña (sube la copia
+ * Copia de seguridad → En la nube: enlazar el negocio con la cuenta del dueño (sube la copia
  * completa) y sincronizar. Con el negocio en la nube hay copia diaria y se puede ver y operar desde la web.
  */
 @Composable
@@ -101,7 +101,7 @@ internal fun CloudCard(session: Session, db: ColmadoDatabase, businessName: Stri
     }
 }
 
-/** Dirección de la nube, correo y contraseña de la cuenta de la dueña. */
+/** Dirección de la nube, correo y contraseña de la cuenta del dueño. */
 @Composable
 internal fun CloudLinkForm(
     initialUrl: String,

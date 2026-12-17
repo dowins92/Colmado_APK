@@ -4,7 +4,7 @@
 
 CREATE TABLE device (
     code TEXT NOT NULL PRIMARY KEY,          -- código del dispositivo (el de la licencia)
-    number INTEGER NOT NULL,                 -- número corto: 1 = móvil de la dueña; va en la numeración (VEN-02-0001)
+    number INTEGER NOT NULL,                 -- número corto: 1 = móvil del dueño; va en la numeración (VEN-02-0001)
     name TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,

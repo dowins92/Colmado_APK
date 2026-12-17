@@ -136,7 +136,7 @@ fun AccountDialog(session: Session, actions: AccountActions, onDismiss: () -> Un
                             )
                         }
                     }
-                    // Móvil de la vendedora: enlace con la tienda abierta en el móvil de la dueña
+                    // Móvil de la vendedora: enlace con la tienda abierta en el móvil del dueño
                     run {
                         val guest = rememberShopGuest()
                         if (guest != null && (guest.isShopGuestDevice || !session.isAdmin)) ShopLinkRow(guest)

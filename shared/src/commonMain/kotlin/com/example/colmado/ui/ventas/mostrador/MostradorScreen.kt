@@ -95,7 +95,7 @@ fun MostradorScreen(
     var showBuyCurrency by remember { mutableStateOf(false) }
     val session = LocalSession.current
     val canBuyCurrency = purchases != null && session?.can(SellerPermission.BUY_CURRENCY) == true
-    // Existencias al día: lo que llega por sincronización (salidas de la dueña) aparece solo
+    // Existencias al día: lo que llega por sincronización (salidas del dueño) aparece solo
     val dataVersion = com.example.colmado.data.rememberDataVersion()
     LaunchedEffect(vm, dataVersion) { vm.reload() } // precios y existencias de otros equipos
 

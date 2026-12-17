@@ -37,7 +37,7 @@ import io.github.alexzhirkevich.qrose.rememberQrCodePainter
 import kotlinx.coroutines.delay
 
 /**
- * Administración → Sincronizar móviles (móvil de la dueña): abre la tienda, muestra el QR para
+ * Administración → Sincronizar móviles (móvil del dueño): abre la tienda, muestra el QR para
  * las vendedoras y el estado de cada móvil del negocio.
  */
 @Composable
@@ -57,11 +57,11 @@ fun SyncDevicesScreen(
     val conflicts = remember(tick) { engine.openConflicts().size }
 
     AdminScaffold("Sincronizar móviles", onBack) {
-        // Enlace con otros equipos del negocio (PC u otro móvil): se ve encima, pero la dueña siempre puede abrir su tienda
+        // Enlace con otros equipos del negocio (PC u otro móvil): se ve encima, pero el dueño siempre puede abrir su tienda
         if (guest != null) com.example.colmado.ui.components.ShopLinkCard(guest)
         if (host == null) {
             if (guest == null) AdminCard {
-                SectionTitle("Solo en Android", "La tienda abierta (punto de acceso y QR) solo funciona en el móvil Android de la dueña.")
+                SectionTitle("Solo en Android", "La tienda abierta (punto de acceso y QR) solo funciona en el móvil Android del dueño.")
             }
         } else {
             ShopCard(host)
@@ -123,7 +123,7 @@ private fun ShopCard(host: ShopHostController) {
                     // PC de la tienda: es el centro del negocio y usa la red del local
                     SectionTitle(
                         "Tienda cerrada",
-                        "Este PC es el centro del negocio. Al abrir la tienda muestra un QR: los móviles (la dueña y las vendedoras) lo escanean conectados a la misma Wi-Fi del local y se mantienen al día solos.",
+                        "Este PC es el centro del negocio. Al abrir la tienda muestra un QR: los móviles (el dueño y las vendedoras) lo escanean conectados a la misma Wi-Fi del local y se mantienen al día solos.",
                     )
                     ActionButton("Abrir tienda", Modifier.fillMaxWidth()) { host.open(hotspot = false) }
                     Text("Si Windows pregunta por el firewall, permite el acceso en redes privadas.", color = Muted, fontSize = 12.sp)
