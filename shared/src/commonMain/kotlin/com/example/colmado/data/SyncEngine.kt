@@ -22,6 +22,22 @@ class Changeset(
 ) {
     val rowCount: Int get() = tables.values.sumOf { it.size }
 
+    /**
+     * El paquete en partes de como mucho [maxRows] filas, en el mismo orden (los padres antes que los hijos).
+     * Solo la última lleva [toSeq]; las demás llevan [partialToSeq] (lo que el otro ya tenía), para que si
+     * el envío se corta a medias el cursor no avance de más.
+     */
+    fun split(maxRows: Int, partialToSeq: Long): List<Changeset> {
+        if (rowCount <= maxRows) return listOf(this)
+        val flat = tables.flatMap { (table, rows) -> rows.map { table to it } }
+        val chunks = flat.chunked(maxRows)
+        return chunks.mapIndexed { i, chunk ->
+            val t = LinkedHashMap<String, MutableList<Map<String, Any?>>>()
+            chunk.forEach { (table, row) -> t.getOrPut(table) { ArrayList() }.add(row) }
+            Changeset(businessId, fromDevice, if (i == chunks.lastIndex) toSeq else partialToSeq, full && i == 0, t)
+        }
+    }
+
     fun toJson(): String = SyncJson.encode(
         mapOf("v" to FORMAT, "business" to businessId, "from" to fromDevice, "toSeq" to toSeq, "full" to full, "tables" to tables)
     )
@@ -212,6 +228,19 @@ class SyncEngine(
             db.syncQueries.clearOutbox()
             result
         }.also { if (it.ok) DataChanges.notifyChanged() }
+    }
+
+    /**
+     * Sigue recuperando el negocio por partes: tras [joinBusiness] con la primera página, aplica las siguientes.
+     * Como en la primera, lo recibido no se vuelve a mandar (ya lo tiene el negocio).
+     */
+    fun continueJoin(page: Changeset): ApplyResult {
+        if (page.businessId != businessId()) return ApplyResult(0, 0, 0, "Los datos son de otro negocio: no se pueden mezclar")
+        return db.transactionWithResult {
+            val result = applyRows(page)
+            db.syncQueries.clearOutbox()
+            result
+        }.also { if (it.applied > 0) DataChanges.notifyChanged() }
     }
 
     private fun applyRows(cs: Changeset): ApplyResult {

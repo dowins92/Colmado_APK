@@ -9,5 +9,7 @@ actual object CloudNet {
 
     actual fun gunzip(data: ByteArray): ByteArray = throw CloudException("La nube no está disponible en este equipo")
 
+    actual fun gzip(data: ByteArray): ByteArray = throw CloudException("La nube no está disponible en este equipo")
+
     actual fun background(block: () -> Unit) = block()
 }

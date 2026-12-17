@@ -2,7 +2,9 @@ package com.example.colmado.data
 
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 
 actual object CloudNet {
@@ -31,6 +33,8 @@ actual object CloudNet {
     }
 
     actual fun gunzip(data: ByteArray): ByteArray = GZIPInputStream(data.inputStream()).use { it.readBytes() }
+
+    actual fun gzip(data: ByteArray): ByteArray = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(data) } }.toByteArray()
 
     actual fun background(block: () -> Unit) {
         thread(name = "colmado-nube", isDaemon = true) { block() }

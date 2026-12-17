@@ -74,11 +74,22 @@ object SyncProtocol {
 
     fun keyFor(token: String): ByteArray = SyncCrypto.sha256("colmado-sync:$token".encodeToByteArray())
 
-    fun seal(key: ByteArray, message: Map<String, Any?>): ByteArray = SyncCrypto.seal(key, SyncJson.encode(message).encodeToByteArray())
+    /**
+     * [compress]: el texto va comprimido (gzip) dentro del cifrado. Lo usa la nube: así los paquetes grandes caben
+     * en los límites del servidor y gastan menos datos. Por la Wi-Fi del local no hace falta.
+     */
+    fun seal(key: ByteArray, message: Map<String, Any?>, compress: Boolean = false): ByteArray {
+        val text = SyncJson.encode(message).encodeToByteArray()
+        return SyncCrypto.seal(key, if (compress) CloudNet.gzip(text) else text)
+    }
 
     @Suppress("UNCHECKED_CAST")
-    fun open(key: ByteArray, body: ByteArray): Map<String, Any?> =
-        SyncJson.decode(SyncCrypto.open(key, body).decodeToString()) as Map<String, Any?>
+    fun open(key: ByteArray, body: ByteArray): Map<String, Any?> {
+        val plain = SyncCrypto.open(key, body)
+        // gzip empieza por 1f 8b; un JSON nunca empieza así
+        val text = if (plain.size > 2 && plain[0] == 0x1f.toByte() && plain[1] == 0x8b.toByte()) CloudNet.gunzip(plain) else plain
+        return SyncJson.decode(text.decodeToString()) as Map<String, Any?>
+    }
 }
 
 /** El mensaje no se pudo descifrar: quien llama no tiene el token del QR. */
@@ -193,12 +204,17 @@ class SyncGuest(
     private val deviceName: String? = null,
     /** Datos que viajan en cada mensaje (p. ej. la licencia del equipo, que pide la nube). */
     private val extra: Map<String, Any?> = emptyMap(),
+    /**
+     * Con la nube: como mucho estas filas por mensaje, en los dos sentidos, y los mensajes comprimidos (el
+     * servidor limita el tamaño de cada petición). null: todo de una vez, como por la Wi-Fi del local.
+     */
+    private val pageRows: Int? = null,
     private val transport: (op: String, body: ByteArray) -> ByteArray,
 ) {
     private val key = SyncProtocol.keyFor(invite.token)
 
     private fun call(op: String, payload: Map<String, Any?>): Map<String, Any?> {
-        val response = SyncProtocol.open(key, transport(op, SyncProtocol.seal(key, extra + payload + ("device" to deviceCode))))
+        val response = SyncProtocol.open(key, transport(op, SyncProtocol.seal(key, extra + payload + ("device" to deviceCode), compress = pageRows != null)))
         (response["error"] as? String)?.let { throw SyncRemoteException(it) }
         return response
     }
@@ -217,6 +233,7 @@ class SyncGuest(
         when {
             hello["business"] != engine.businessId() -> SyncSummary(0, 0, 0, "Ese móvil es de otro negocio")
             hello["registered"] != true -> SyncSummary(0, 0, 0, "Este móvil aún no está unido al negocio")
+            pageRows != null -> syncInPages(hello["received"] as Long, pageRows)
             else -> {
                 val outgoing = engine.exportChanges(hello["received"] as Long)
                 val response = call("sync", mapOf("since" to engine.receivedFrom(invite.hostDevice), "changes" to outgoing.toJson()))
@@ -231,6 +248,34 @@ class SyncGuest(
         }
     } catch (e: SyncRemoteException) {
         SyncSummary(0, 0, 0, e.message)
+    }
+
+    /**
+     * Intercambio por trozos: sube lo de aquí en partes de [rows] filas y baja lo de la nube página a página
+     * (la nube dice «more» mientras queden). Si se corta a medias, el siguiente intercambio sigue donde quedó.
+     */
+    private fun syncInPages(received: Long, rows: Int): SyncSummary {
+        val parts = engine.exportChanges(received).split(rows, received)
+        var sent = 0; var got = 0; var conflicts = 0
+        var i = 0
+        var more = true
+        var rounds = 0
+        while ((i < parts.size || more) && rounds++ < 100_000) {
+            val part = parts.getOrNull(i++)
+            val payload = buildMap<String, Any?> {
+                put("since", engine.receivedFrom(invite.hostDevice))
+                put("maxRows", rows.toLong())
+                if (part != null) put("changes", part.toJson())
+            }
+            val response = call("sync", payload)
+            val result = engine.apply(Changeset.fromJson(response["changes"] as String))
+            sent += part?.rowCount ?: 0
+            got += result.applied
+            conflicts += result.conflicts + ((response["conflicts"] as? Long) ?: 0).toInt()
+            if (!result.ok) return SyncSummary(sent, got, conflicts, result.error)
+            more = response["more"] == true
+        }
+        return SyncSummary(sent, got, conflicts)
     }
 
     /** Espera (como mucho [timeoutMs]) a que la dueña tenga cambios nuevos; devuelve su último cambio. */

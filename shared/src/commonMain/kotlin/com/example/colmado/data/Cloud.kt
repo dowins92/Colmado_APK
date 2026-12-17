@@ -13,6 +13,7 @@ expect object CloudNet {
     val supported: Boolean
     fun request(method: String, url: String, body: ByteArray?, contentType: String?, bearer: String?): CloudResponse
     fun gunzip(data: ByteArray): ByteArray
+    fun gzip(data: ByteArray): ByteArray
     fun background(block: () -> Unit)
 }
 
@@ -78,15 +79,19 @@ class CloudService(
         ), token)
         // Este equipo conserva su número en el negocio; la nube se numera después
         engine.ensureSelf(deviceName)
-        val full = engine.exportAll()
-        val seed = call(base, secret, "seed", mapOf("name" to deviceName, "changes" to full.toJson()))
+        // La copia sube en partes (el servidor limita el tamaño de cada petición)
+        var applied = 0L
+        engine.exportAll().split(PAGE_ROWS, 0).forEach { part ->
+            val seed = call(base, secret, "seed", mapOf("name" to deviceName, "changes" to part.toJson()))
+            applied += seed["applied"] as? Long ?: 0
+        }
         db.transaction {
             db.settingsQueries.put(KEY_URL, base, clock())
             db.auditQueries.insert(newId(), clock(), userId, "CLOUD_LINKED", "setting", KEY_URL, base, deviceCode)
         }
         // Lo subido ya lo tiene la nube: el próximo intercambio parte de aquí
         sync()
-        return seed["applied"] as? Long ?: 0
+        return applied
     }
 
     // ------------------------------------------------------------ Sincronizar
@@ -97,7 +102,7 @@ class CloudService(
         val license = licenseText() ?: return SyncSummary(0, 0, 0, "Este equipo no tiene licencia")
         val secret = engine.syncSecret() ?: return SyncSummary(0, 0, 0, "Este equipo aún no tiene los datos del negocio")
         val invite = ShopInvite(null, null, emptyList(), 0, secret, engine.businessId(), HUB_CODE)
-        val guest = SyncGuest(engine, deviceCode, invite, deviceName, extra = mapOf("license" to license)) { op, body -> post(base, op, body) }
+        val guest = SyncGuest(engine, deviceCode, invite, deviceName, extra = mapOf("license" to license), pageRows = PAGE_ROWS) { op, body -> post(base, op, body) }
         val summary = try {
             guest.sync()
         } catch (e: SyncAuthException) {
@@ -139,6 +144,37 @@ class CloudService(
             if (made?.get("created") != true) return ApplyResult(0, 0, 0, made?.get("message") as? String ?: "La nube todavía no tiene datos de este negocio")
             made["id"] as String
         }
+        // La copia baja por páginas (el servidor limita el tamaño de cada respuesta); la primera empieza de cero
+        var offset = 0L
+        var total = ApplyResult(0, 0, 0)
+        var first = true
+        while (true) {
+            val r = try {
+                send("GET", "$base/businesses/$businessId/backups/$id/rows?offset=$offset&limit=$PAGE_ROWS", null, null, token)
+            } catch (e: CloudException) {
+                // Una nube anterior sin páginas: la copia entera de una vez
+                if (first) return restoreWhole(base, token, businessId, id) else throw e
+            }
+            @Suppress("UNCHECKED_CAST")
+            val page = try {
+                SyncJson.decode(CloudNet.gunzip(r.body).decodeToString()) as Map<String, Any?>
+            } catch (e: Exception) {
+                return ApplyResult(0, 0, 0, "La copia descargada no es válida")
+            }
+            val part = Changeset.fromJson(page["changes"] as String)
+            val result = if (first) engine.joinBusiness(part) else engine.continueJoin(part)
+            if (!result.ok) return result
+            total = ApplyResult(total.applied + result.applied, total.skipped + result.skipped, total.conflicts + result.conflicts)
+            first = false
+            offset = page["next"] as? Long ?: break
+        }
+        // Lo que llegó en una página antes que aquello a lo que apunta ya se aplicó al recibir el resto
+        val pending = engine.retryOpenConflicts()
+        db.settingsQueries.put(KEY_URL, base, clock())
+        return ApplyResult(total.applied + pending, total.skipped, engine.openConflicts().size)
+    }
+
+    private fun restoreWhole(base: String, token: String, businessId: String, id: String): ApplyResult {
         val r = send("GET", "$base/businesses/$businessId/backups/$id/download", null, null, token)
         val full = try {
             Changeset.fromJson(CloudNet.gunzip(r.body).decodeToString())
@@ -161,7 +197,7 @@ class CloudService(
     private fun call(base: String, secret: String, op: String, payload: Map<String, Any?>): Map<String, Any?> {
         val key = SyncProtocol.keyFor(secret)
         val message = payload + mapOf("device" to deviceCode, "license" to licenseText())
-        val r = send("POST", "$base/sync/${engine.businessId()}/$op", SyncProtocol.seal(key, message), "application/octet-stream", null)
+        val r = send("POST", "$base/sync/${engine.businessId()}/$op", SyncProtocol.seal(key, message, compress = true), "application/octet-stream", null)
         val answer = try { SyncProtocol.open(key, r.body) } catch (e: Exception) { throw CloudException("La nube tiene otra clave para este negocio") }
         (answer["error"] as? String)?.let { throw CloudException(it) }
         return answer
@@ -205,6 +241,9 @@ class CloudService(
     companion object {
         const val HUB_CODE = "CLM-NUBE"
         const val KEY_URL = "cloud_url"
+
+        /** Filas por mensaje con la nube: muy por debajo del límite de 4,5 MB por petición de Vercel. */
+        const val PAGE_ROWS = 3000
         private var lastSyncAt: Long? = null
 
         /** «colmado.ejemplo.com» → «https://colmado.ejemplo.com» (sin barra final). */

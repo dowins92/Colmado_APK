@@ -77,4 +77,50 @@ class CloudTest {
         assertTrue(restored.backups(url, token, business).isNotEmpty())
         assertTrue(restored.sync().ok)
     }
+
+    /**
+     * Un negocio grande (más filas de las que caben en un mensaje): enlazar sube la copia en partes, un equipo
+     * vacío la recupera por páginas y los cambios grandes viajan en trozos en los dos sentidos.
+     */
+    @Test
+    fun negocioGrandeViajaPorTrozos() {
+        if (url.isNullOrBlank() || !licenseFile.isFile) return
+        val license = licenseFile.readText()
+        val code = com.example.colmado.licensing.LicenseCodec.decode(license)?.first
+            ?.let { com.example.colmado.licensing.LicenseCodec.parsePayload(it) }?.deviceCode ?: return
+        val pc = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create())
+        DatabaseSeeder.ensureDefaults(pc, code)
+        val admin = UserService(pc, code).createAdmin("Ana", "1234")
+        SampleData.load(pc, code, admin).getOrThrow()
+        fun addAudit(n: Int, tag: String) = pc.transaction {
+            repeat(n) { i ->
+                pc.auditQueries.insert(UUID.randomUUID().toString(), 1_800_000_000_000 + i, admin, "PRUEBA_$tag", "setting", null, "fila $i", code)
+            }
+        }
+        fun audits(db: com.example.colmado.db.ColmadoDatabase) = db.auditQueries.recent(Long.MAX_VALUE).executeAsList().size
+
+        addAudit(7_000, "A")
+        val cloud = CloudService(pc, code, "PC grande", { license })
+        val token = cloud.login(url, "app-${UUID.randomUUID()}@prueba.local", "clave-de-prueba-1", createAccount = true, name = "Ana")
+        val rows = cloud.link(url, token, "Colmado grande", admin)
+        assertTrue(rows > 7_000, "la nube guardó $rows filas")
+        val business = SyncEngine(pc, code).businessId()
+
+        // Un equipo vacío recupera el negocio por páginas
+        val other = createDatabase(DatabaseDriverFactory(DatabaseDriverFactory.IN_MEMORY).create())
+        DatabaseSeeder.ensureDefaults(other, code)
+        val second = CloudService(other, code, "Móvil", { license })
+        val restored = second.restore(url, token, business, null)
+        assertTrue(restored.ok, restored.error)
+        assertEquals(audits(pc), audits(other))
+        assertEquals(0, restored.conflicts)
+
+        // Otro lote grande: sube en partes desde el PC y baja en páginas al otro equipo
+        addAudit(7_500, "B")
+        val up = cloud.sync()
+        assertTrue(up.ok && up.sent >= 7_500, "enviados ${up.sent}: ${up.error}")
+        val down = second.sync()
+        assertTrue(down.ok && down.received >= 7_500, "recibidos ${down.received}: ${down.error}")
+        assertEquals(audits(pc), audits(other))
+    }
 }
