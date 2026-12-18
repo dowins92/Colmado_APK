@@ -10,6 +10,7 @@ enum class VentasFeature(val title: String, val description: String, val icon: V
     Mostrador("Mostrador", "Venta directa de productos", VentasIcon.Mostrador),
     MercanciaRecibida("Mercancía recibida", "Inicial y lo recibido en el turno", VentasIcon.Received),
     VentasRealizadas("Ventas realizadas", "Historial de ventas", VentasIcon.Receipts),
+    HistorialProducto("Historial de producto", "Ventas y movimientos por turno", VentasIcon.History),
     Devoluciones("Devoluciones", "Productos devueltos", VentasIcon.Returns),
     Clientes("Clientes", "Registro e historial", VentasIcon.Clients),
     CierresCaja("Cierres de caja", "Apertura, arqueo y cierre", VentasIcon.CashClose),

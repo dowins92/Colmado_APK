@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.colmado.ui.theme.ColmadoColors
 
 /** Iconos ilustrados de los submódulos de Ventas. */
-enum class VentasIcon { Mostrador, Received, Receipts, Returns, Clients, CashClose, Reports, Almacen }
+enum class VentasIcon { Mostrador, Received, Receipts, History, Returns, Clients, CashClose, Reports, Almacen }
 
 private val Green = Color(0xFF1FA34A)
 private val Gold = Color(0xFFF4B400)
@@ -100,6 +100,17 @@ fun VentasIconArt(icon: VentasIcon, modifier: Modifier = Modifier) = Canvas(modi
             drawCircle(Gold, 7f * v.s, v.p(76f, 70f))
             drawCircle(Color(0xFFFFD54F), 4f * v.s, v.p(62f, 72f))
             box(v, 40f, 84f, 60f, 88f, ColmadoColors.Background, 2f)
+        }
+        VentasIcon.History -> {
+            // Hoja con las líneas de un producto y una lupa encima
+            box(v, 14f, 8f, 66f, 86f, Color.White, 6f)
+            drawPath(v.path(14f to 8f, 66f to 8f, 66f to 86f, 14f to 86f), navy, style = Stroke(3f * v.s, join = StrokeJoin.Round))
+            listOf(24f, 36f, 48f, 60f).forEachIndexed { i, y ->
+                drawLine(if (i == 0) ColmadoColors.Blue else Color(0xFFB8C9E6), v.p(22f, y), v.p(if (i == 0) 52f else 58f, y), 5f * v.s, StrokeCap.Round)
+            }
+            drawCircle(Color.White, 17f * v.s, v.p(64f, 64f))
+            drawCircle(ColmadoColors.Orange, 17f * v.s, v.p(64f, 64f), style = Stroke(6f * v.s))
+            drawLine(ColmadoColors.Orange, v.p(76f, 76f), v.p(90f, 90f), 8f * v.s, StrokeCap.Round)
         }
         VentasIcon.Reports -> {
             box(v, 12f, 62f, 26f, 88f, ColmadoColors.Orange, 2f)

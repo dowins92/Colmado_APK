@@ -9,6 +9,7 @@ fun desktopIcon(f: VentasFeature): DIcon = when (f) {
     VentasFeature.Mostrador -> DIcon.Cart
     VentasFeature.MercanciaRecibida -> DIcon.BoxIn
     VentasFeature.VentasRealizadas -> DIcon.Receipt
+    VentasFeature.HistorialProducto -> DIcon.Search
     VentasFeature.Devoluciones -> DIcon.Undo
     VentasFeature.Clientes -> DIcon.Users
     VentasFeature.CierresCaja -> DIcon.Wallet

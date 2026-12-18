@@ -480,6 +480,7 @@ private fun AppScreens(session: Session, users: UserService, onLoadLicense: () -
         } else when (screen.feature) {
             VentasFeature.MercanciaRecibida -> com.example.colmado.ui.ventas.ShiftGoodsScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.VentasRealizadas -> SalesScreen(session, db, deviceCode, onBack = ::pop)
+            VentasFeature.HistorialProducto -> com.example.colmado.ui.ventas.ProductHistoryScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Devoluciones -> ReturnsScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.Clientes -> CustomersScreen(session, db, deviceCode, onBack = ::pop)
             VentasFeature.CierresCaja -> CashScreen(session, db, deviceCode, onBack = ::pop)

@@ -80,7 +80,7 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
 
     selected?.let { id ->
         PlatformBackHandler { selected = null; version++ }
-        CashDetail(id, cash, exportIpv, { sid -> goods.of(sid)?.exits.orEmpty() }, staff, session, version, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
+        CashDetail(id, cash, exportIpv, { sid -> goods.of(sid)?.exits.orEmpty() }, staff, session, version, db, deviceCode, onBack = { selected = null; version++ }) { msg -> notice = msg to false; selected = null; version++ }
         return
     }
 
@@ -158,7 +158,9 @@ fun CashScreen(session: Session, db: ColmadoDatabase, deviceCode: String, onBack
 }
 
 @Composable
-private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, exitsOf: (String) -> List<com.example.colmado.data.GoodsReception>, staff: com.example.colmado.data.StaffService, session: Session, tick: Int, onBack: () -> Unit, onClosed: (String) -> Unit) {
+private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolean) -> Unit, exitsOf: (String) -> List<com.example.colmado.data.GoodsReception>, staff: com.example.colmado.data.StaffService, session: Session, tick: Int, db: ColmadoDatabase, deviceCode: String, onBack: () -> Unit, onClosed: (String) -> Unit) {
+    // Pestañas: el arqueo y cierre, y aparte los productos vendidos en el turno
+    var productsTab by rememberSaveable(id) { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
     val s = remember(version, tick) { cash.summary(id) } ?: return
     var counted by remember { mutableStateOf("") }
@@ -180,6 +182,19 @@ private fun CashDetail(id: String, cash: CashService, exportIpv: (String, Boolea
                 }
                 TextLink("Compartir") { share(cashText(s)) }
             }
+        }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(4.dp)) {
+            Tab("Arqueo", !productsTab, Modifier.weight(1f)) { productsTab = false }
+            Tab("Productos vendidos", productsTab, Modifier.weight(1f)) { productsTab = true }
+        }
+        if (productsTab) {
+            val shiftSales = remember(id, version, tick) {
+                val sh = s.session
+                com.example.colmado.data.SalesService(db, deviceCode).sales(sh.opened_at, (sh.closed_at ?: com.example.colmado.data.nowMillis()) + 1, sh.location_id)
+                    .filter { it.doc.cash_session_id == sh.id }
+            }
+            ShiftSoldProductsTab(s.session, shiftSales, db, deviceCode)
+            return@VentasScaffold
         }
         // IPV del turno (Inicial · Entradas · Total · Ventas · Final · Importe) en Excel o PDF
         AdminCard {

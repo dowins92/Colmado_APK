@@ -143,7 +143,10 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
     /** Cantidad del producto en la venta, en milésimas. */
     fun qtyOf(product: Product): Long = cart.firstOrNull { it.product.id == product.id }?.qtyMilli ?: 0
 
-    /** Un toque en la tarjeta agrega una unidad, respetando las existencias del área. */
+    /**
+     * Un toque en la tarjeta agrega una unidad, respetando las existencias del área. Si queda menos de una
+     * unidad (p. ej. 0,5 lb de arroz), se agrega todo lo que queda.
+     */
     fun add(product: Product) {
         // Productos cargados sin precio (p. ej. del catálogo del mercado cubano): primero hay que ponérselo
         if (product.priceCents <= 0) {
@@ -152,13 +155,22 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         }
         val i = cart.indexOfFirst { it.product.id == product.id }
         val inCart = if (i < 0) 0L else cart[i].qtyMilli
+        var step = Qty.ONE
         if (inCart + Qty.ONE > product.stockMilli && !allowsNegative()) {
-            // Sin sueltos: si en el área queda una caja de la que salen, se ofrece desagregarla
-            store?.unbundleOffer(product.id)?.let { unbundleOffer = product to it; return }
-            message = if (product.soldOut) "${product.name} está agotado" else "Solo hay ${product.stockText} ${product.unit} de ${product.name}"
-            return
+            val left = product.stockMilli - inCart
+            if (left > 0) {
+                // Queda menos de una unidad (p. ej. 0,5 lb de arroz): se vende todo lo que queda
+                step = left
+                message = "Quedaba ${com.example.colmado.data.Quantities.format(left)} ${product.unit} de ${product.name}: se agregó todo lo que queda"
+            } else {
+                // Sin sueltos: si en el área queda una caja de la que salen, se ofrece desagregarla
+                store?.unbundleOffer(product.id)?.let { unbundleOffer = product to it; return }
+                message = if (product.soldOut) "${product.name} está agotado"
+                else "Ya está en la venta todo lo que hay de ${product.name} (${product.stockText} ${product.unit})"
+                return
+            }
         }
-        if (i < 0) cart.add(CartLine(product, Qty.ONE)) else cart[i] = cart[i].copy(qtyMilli = cart[i].qtyMilli + Qty.ONE)
+        if (i < 0) cart.add(CartLine(product, step)) else cart[i] = cart[i].copy(qtyMilli = cart[i].qtyMilli + step)
     }
 
     /**
@@ -193,7 +205,8 @@ class MostradorViewModel(private val store: MostradorStore?, private val userId:
         }
     }
 
-    fun canIncrease(line: CartLine) = line.qtyMilli + Qty.ONE <= line.product.stockMilli || allowsNegative()
+    /** Se puede sumar mientras quede algo en el área (si queda menos de una unidad, se suma lo que queda). */
+    fun canIncrease(line: CartLine) = line.qtyMilli < line.product.stockMilli || allowsNegative()
 
     fun decrement(product: Product) {
         val i = cart.indexOfFirst { it.product.id == product.id }
